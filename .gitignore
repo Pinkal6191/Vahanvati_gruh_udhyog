@@ -43,3 +43,4 @@ dev.db-journal
 # Uploaded Media Files
 backend/uploads/*
 !backend/uploads/.gitkeep
+backups_preflight_verified/
