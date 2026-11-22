@@ -15,6 +15,7 @@ export interface ReportKpiCardProps {
   icon?: React.ReactNode;
   isLoading?: boolean;
   className?: string;
+  onClick?: () => void;
 }
 
 export const ReportKpiCard: React.FC<ReportKpiCardProps> = ({
@@ -25,6 +26,7 @@ export const ReportKpiCard: React.FC<ReportKpiCardProps> = ({
   icon,
   isLoading = false,
   className = '',
+  onClick,
 }) => {
   if (isLoading) {
     return (
@@ -37,7 +39,11 @@ export const ReportKpiCard: React.FC<ReportKpiCardProps> = ({
   }
 
   return (
-    <Card className={`report-kpi-card ${className}`}>
+    <Card
+      className={`report-kpi-card ${onClick ? 'report-kpi-clickable' : ''} ${className}`}
+      onClick={onClick}
+      style={onClick ? { cursor: 'pointer' } : undefined}
+    >
       <div className="report-kpi-top">
         <span className="report-kpi-title">{title}</span>
         {icon && <div className="report-kpi-icon-wrapper">{icon}</div>}

@@ -283,6 +283,20 @@ export function generateWholesaleInvoicePdf(payload: any): Promise<Buffer> {
   }
   drawCalcRow('FINAL TOTAL (Net):', formatRs(payload.totals.total), true);
 
+  if (payload.totals.outstanding > 0) {
+    drawCalcRow('Paid Upfront:', formatRs(payload.totals.paid));
+    drawCalcRow('BALANCE DUE:', formatRs(payload.totals.outstanding));
+    if (payload.totals.dueDate) {
+      const d = new Date(payload.totals.dueDate);
+      const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      drawCalcRow('Due Date:', ds);
+    }
+    drawCalcRow('Status:', payload.totals.paymentStatus || 'CREDIT');
+  } else if (payload.totals.change > 0) {
+    drawCalcRow('Paid Amount:', formatRs(payload.totals.paid));
+    drawCalcRow('Change Returned:', formatRs(payload.totals.change));
+  }
+
   // Terms and Signature Box
   const footerBlockY = Math.max(currentY + 14, calcY + 60);
   if (payload.company.footerNotes) {

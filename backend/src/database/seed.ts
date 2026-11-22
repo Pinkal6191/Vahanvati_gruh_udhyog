@@ -4,7 +4,11 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 Starting Vahanvati Gruh Udhyog Database Seed...');
+  if (process.env.NODE_ENV === 'production') {
+    console.error('CRITICAL: Running database seed with hardcoded demo credentials in PRODUCTION is strictly prohibited.');
+    process.exit(1);
+  }
+  console.log('🌱 Starting Vahanvati Gruh Udhyog Database Seed (Local Development Only)...');
 
   // 1. Company Settings
   const existingSettings = await prisma.companySettings.findFirst();

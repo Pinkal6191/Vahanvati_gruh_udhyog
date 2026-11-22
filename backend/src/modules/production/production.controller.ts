@@ -86,4 +86,19 @@ export class ProductionController {
       next(err);
     }
   }
+
+  static async reviseProduction(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await ProductionService.reviseProduction(
+        req.params.id,
+        req.user!.id,
+        req.body,
+        req.user?.role,
+        req.ip
+      );
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

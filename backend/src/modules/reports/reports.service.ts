@@ -1,5 +1,5 @@
 import { prisma } from '../../config/database.js';
-import { SaleStatus, ProductionStatus, ReturnStatus, PaymentMode, SaleType, RefundPaymentMode, CustomerType } from '@prisma/client';
+import { SaleStatus, ProductionStatus, ReturnStatus, PaymentMode, PaymentStatus, SaleType, RefundPaymentMode, CustomerType } from '@prisma/client';
 import {
   SalesReportQuery,
   ProductReportQuery,
@@ -15,6 +15,8 @@ import {
   StatutoryReturnsReportQuery,
   StatutoryGstSummaryQuery,
   CashReportQuery,
+  OutstandingInvoicesQuery,
+  CollectionsReportQuery,
 } from './reports.validation.js';
 import { resolveDateRange, formatPeriodKey, round2, GroupByInterval } from './reports.utils.js';
 import {
@@ -419,6 +421,8 @@ export class ReportsService {
         customerType: string;
         billsCount: number;
         totalPurchases: number;
+        totalPaid: number;
+        totalOutstanding: number;
         totalWeight: number;
         lastPurchaseDate: Date;
       }
@@ -433,12 +437,18 @@ export class ReportsService {
         customerType: sale.customerTypeSnapshot || sale.customer.customerType,
         billsCount: 0,
         totalPurchases: 0,
+        totalPaid: 0,
+        totalOutstanding: 0,
         totalWeight: 0,
         lastPurchaseDate: sale.createdAt,
       };
 
       existing.billsCount += 1;
       existing.totalPurchases = round2(existing.totalPurchases + Number(sale.finalTotalAmount));
+      existing.totalPaid = round2(existing.totalPaid + Number(sale.paidAmount || 0));
+      existing.totalOutstanding = round2(
+        existing.totalOutstanding + Math.max(0, Number(sale.finalTotalAmount) - Number(sale.paidAmount || 0))
+      );
       for (const item of sale.items) {
         existing.totalWeight = round2(existing.totalWeight + Number(item.baseWeightDeducted));
       }
@@ -456,6 +466,8 @@ export class ReportsService {
       customerType: c.customerType,
       billsCount: c.billsCount,
       totalPurchases: c.totalPurchases,
+      totalPaid: c.totalPaid,
+      totalOutstanding: c.totalOutstanding,
       totalWeight: c.totalWeight,
       averageBillValue: c.billsCount > 0 ? round2(c.totalPurchases / c.billsCount) : 0,
       lastPurchaseDate: c.lastPurchaseDate,
@@ -465,7 +477,7 @@ export class ReportsService {
       customersList = customersList.filter((c) => c.billsCount >= minBills);
     }
 
-    // Repeat customer metrics
+    // Repeat customer metrics & Outstanding Receivables
     const totalUniqueCustomers = customersList.length;
     const repeatCustomerCount = customersList.filter((c) => c.billsCount > 1).length;
     const singlePurchaseCustomerCount = customersList.filter((c) => c.billsCount === 1).length;
@@ -473,6 +485,11 @@ export class ReportsService {
       totalUniqueCustomers > 0
         ? round2((repeatCustomerCount / totalUniqueCustomers) * 100)
         : 0;
+
+    const totalReceivable = round2(
+      customersList.reduce((acc, c) => acc + c.totalOutstanding, 0)
+    );
+    const customersWithDuesCount = customersList.filter((c) => c.totalOutstanding > 0).length;
 
     // Sorting
     customersList.sort((a, b) => {
@@ -499,6 +516,8 @@ export class ReportsService {
         repeatCustomerCount,
         singlePurchaseCustomerCount,
         repeatPercentage,
+        totalReceivable,
+        customersWithDuesCount,
       },
       data: paginatedCustomers,
       pagination: {
@@ -557,12 +576,21 @@ export class ReportsService {
 
     const allCustomerSales = await prisma.sale.findMany({
       where,
-      select: { finalTotalAmount: true, createdAt: true },
+      select: { finalTotalAmount: true, paidAmount: true, paymentStatus: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     });
 
     const totalPurchases = round2(
       allCustomerSales.reduce((acc, s) => acc + Number(s.finalTotalAmount), 0)
+    );
+    const totalPaid = round2(
+      allCustomerSales.reduce((acc, s) => acc + Number(s.paidAmount || 0), 0)
+    );
+    const totalOutstanding = round2(
+      allCustomerSales.reduce(
+        (acc, s) => acc + Math.max(0, Number(s.finalTotalAmount) - Number(s.paidAmount || 0)),
+        0
+      )
     );
     const firstPurchaseDate = allCustomerSales.length > 0 ? allCustomerSales[0].createdAt : null;
     const lastPurchaseDate =
@@ -578,6 +606,8 @@ export class ReportsService {
       summary: {
         totalBills: total,
         totalPurchases,
+        totalPaid,
+        totalOutstanding,
         firstPurchaseDate,
         lastPurchaseDate,
         averageBillValue: total > 0 ? round2(totalPurchases / total) : 0,
@@ -645,8 +675,17 @@ export class ReportsService {
     for (const entry of entries) {
       if (entry.status === ProductionStatus.COMPLETED) {
         completedEntriesCount += 1;
-        totalCompletedQuantityProduced += Number(entry.quantityProduced);
-        totalCompletedBaseWeightAdded += Number(entry.baseWeightAdded);
+        const effQty =
+          entry.effectiveQuantityProduced != null
+            ? Number(entry.effectiveQuantityProduced)
+            : Number(entry.quantityProduced);
+        const effWeight =
+          entry.effectiveBaseWeight != null
+            ? Number(entry.effectiveBaseWeight)
+            : Number(entry.baseWeightAdded);
+
+        totalCompletedQuantityProduced += effQty;
+        totalCompletedBaseWeightAdded += effWeight;
 
         // Product aggregation
         const pid = entry.productId;
@@ -658,8 +697,8 @@ export class ReportsService {
           completedBaseWeight: 0,
           entriesCount: 0,
         };
-        prod.completedQuantity = round2(prod.completedQuantity + Number(entry.quantityProduced));
-        prod.completedBaseWeight = round2(prod.completedBaseWeight + Number(entry.baseWeightAdded));
+        prod.completedQuantity = round2(prod.completedQuantity + effQty);
+        prod.completedBaseWeight = round2(prod.completedBaseWeight + effWeight);
         prod.entriesCount += 1;
         productMap.set(pid, prod);
 
@@ -671,12 +710,8 @@ export class ReportsService {
           baseWeightAdded: 0,
           entriesCount: 0,
         };
-        timePoint.quantityProduced = round2(
-          timePoint.quantityProduced + Number(entry.quantityProduced)
-        );
-        timePoint.baseWeightAdded = round2(
-          timePoint.baseWeightAdded + Number(entry.baseWeightAdded)
-        );
+        timePoint.quantityProduced = round2(timePoint.quantityProduced + effQty);
+        timePoint.baseWeightAdded = round2(timePoint.baseWeightAdded + effWeight);
         timePoint.entriesCount += 1;
         timeSeriesMap.set(key, timePoint);
       } else if (entry.status === ProductionStatus.DRAFT) {
@@ -1134,11 +1169,20 @@ export class ReportsService {
         status: ProductionStatus.COMPLETED,
         productionDate: dateFilter,
       },
-      select: { baseWeightAdded: true, quantityProduced: true },
+      select: {
+        baseWeightAdded: true,
+        quantityProduced: true,
+        effectiveBaseWeight: true,
+        effectiveQuantityProduced: true,
+      },
     });
 
     const totalProductionWeight = round2(
-      production.reduce((acc, p) => acc + Number(p.baseWeightAdded), 0)
+      production.reduce(
+        (acc, p) =>
+          acc + Number(p.effectiveBaseWeight != null ? p.effectiveBaseWeight : p.baseWeightAdded),
+        0
+      )
     );
     const productionEntriesCount = production.length;
 
@@ -1164,17 +1208,24 @@ export class ReportsService {
       }
     }
 
-    // 5. Payment mode breakdown
+    // 5. Payment mode breakdown & Credit Outstanding
     const paymentSummary: Record<string, number> = {
       CASH: 0,
       UPI: 0,
       CARD: 0,
       OTHER: 0,
+      CREDIT_OUTSTANDING: 0,
     };
     for (const s of sales) {
       for (const p of s.payments) {
         paymentSummary[p.paymentMode] = round2(
           (paymentSummary[p.paymentMode] || 0) + Number(p.amount)
+        );
+      }
+      const balance = Number(s.finalTotalAmount) - Number(s.paidAmount);
+      if (balance > 0) {
+        paymentSummary.CREDIT_OUTSTANDING = round2(
+          paymentSummary.CREDIT_OUTSTANDING + balance
         );
       }
     }
@@ -1203,6 +1254,27 @@ export class ReportsService {
     const topProducts = Array.from(productSalesMap.values())
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);
+
+    // 7. Active Customer Receivables (Outstanding Dues)
+    const outstandingAgg = await prisma.sale.aggregate({
+      where: {
+        saleStatus: SaleStatus.COMPLETED,
+        paymentStatus: { in: [PaymentStatus.PARTIAL, PaymentStatus.UNPAID] },
+        ...(effectiveSaleType
+          ? { saleType: effectiveSaleType }
+          : { saleType: { in: effectiveSaleTypes } }),
+      },
+      _sum: {
+        finalTotalAmount: true,
+        paidAmount: true,
+      },
+      _count: {
+        id: true,
+      },
+    });
+    const totalOutstandingReceivables = round2(
+      Number(outstandingAgg._sum.finalTotalAmount || 0) - Number(outstandingAgg._sum.paidAmount || 0)
+    );
 
     return {
       period: periodDescription,
@@ -1236,6 +1308,10 @@ export class ReportsService {
         outOfStockCount,
       },
       paymentSummary,
+      receivables: {
+        totalOutstanding: totalOutstandingReceivables,
+        pendingInvoicesCount: outstandingAgg._count.id,
+      },
       topProducts,
     };
   }
@@ -2088,6 +2164,241 @@ export class ReportsService {
     return {
       summary,
       items: transformedItems,
+      pagination: {
+        page,
+        limit,
+        total: totalCount,
+        totalPages: Math.ceil(totalCount / limit) || 1,
+      },
+    };
+  }
+
+  /**
+   * 11. Invoice-wise Outstanding Receivables & Aging Report
+   */
+  static async getOutstandingInvoicesReport(query: OutstandingInvoicesQuery, user?: AuthenticatedUser) {
+    const { customerId, agingBucket = 'ALL', saleType, startDate, endDate, page = 1, limit = 50 } = query;
+    const skip = (page - 1) * limit;
+
+    const { effectiveSaleType, effectiveSaleTypes } = resolveReportSaleTypeScope(user, saleType);
+
+    const where: any = {
+      saleStatus: SaleStatus.COMPLETED,
+      paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.PARTIAL] },
+    };
+
+    if (effectiveSaleType) {
+      where.saleType = effectiveSaleType;
+    } else {
+      where.saleType = { in: effectiveSaleTypes };
+    }
+
+    if (customerId) where.customerId = customerId;
+
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) where.createdAt.gte = new Date(startDate);
+      if (endDate) where.createdAt.lte = new Date(endDate + 'T23:59:59.999Z');
+    }
+
+    const [allUnpaidSales, totalCount, cancelledWithPayments] = await Promise.all([
+      prisma.sale.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          customer: { select: { id: true, name: true, mobile: true, city: true } },
+          user: { select: { id: true, fullName: true, username: true } },
+          payments: { select: { id: true, amount: true, paymentMode: true, createdAt: true, receiptNumber: true } },
+        },
+      }),
+      prisma.sale.count({ where }),
+      prisma.sale.findMany({
+        where: {
+          saleStatus: SaleStatus.CANCELLED,
+          paidAmount: { gt: 0 },
+          ...(effectiveSaleType
+            ? { saleType: effectiveSaleType }
+            : { saleType: { in: effectiveSaleTypes } }),
+        },
+        select: {
+          id: true,
+          billNumber: true,
+          paidAmount: true,
+        },
+      }),
+    ]);
+
+    const totalRefundLiability = round2(
+      cancelledWithPayments.reduce((acc, s) => acc + Number(s.paidAmount), 0)
+    );
+
+    const now = Date.now();
+    let totalReceivables = 0;
+    const agingSummary = {
+      current: 0,
+      overdue30: 0,
+      overdue60: 0,
+      overdue90Plus: 0,
+    };
+
+    const customerIdsSet = new Set<string>();
+
+    const enrichedItems = allUnpaidSales.map((sale) => {
+      const netTotal = Number(sale.finalTotalAmount);
+      const paid = Number(sale.paidAmount);
+      const remaining = round2(netTotal - paid);
+      totalReceivables = round2(totalReceivables + remaining);
+
+      if (sale.customerId) customerIdsSet.add(sale.customerId);
+
+      const referenceDate = sale.dueDate ? new Date(sale.dueDate) : new Date(sale.createdAt);
+      const days = Math.max(0, Math.floor((now - referenceDate.getTime()) / (1000 * 60 * 60 * 24)));
+      let bucket: 'CURRENT' | 'OVERDUE_30' | 'OVERDUE_60' | 'OVERDUE_90_PLUS' = 'CURRENT';
+      if (days > 90) {
+        bucket = 'OVERDUE_90_PLUS';
+        agingSummary.overdue90Plus = round2(agingSummary.overdue90Plus + remaining);
+      } else if (days > 60) {
+        bucket = 'OVERDUE_60';
+        agingSummary.overdue60 = round2(agingSummary.overdue60 + remaining);
+      } else if (days > 30) {
+        bucket = 'OVERDUE_30';
+        agingSummary.overdue30 = round2(agingSummary.overdue30 + remaining);
+      } else {
+        bucket = 'CURRENT';
+        agingSummary.current = round2(agingSummary.current + remaining);
+      }
+
+      return {
+        id: sale.id,
+        billNumber: sale.billNumber,
+        createdAt: sale.createdAt,
+        dueDate: sale.dueDate,
+        saleType: sale.saleType,
+        customerName: sale.customer?.name || sale.customerNameSnapshot || 'Customer',
+        customerMobile: sale.customer?.mobile || sale.customerMobileSnapshot || '—',
+        customerId: sale.customerId,
+        finalTotalAmount: netTotal,
+        paidAmount: paid,
+        remainingAmount: remaining,
+        paymentStatus: sale.paymentStatus,
+        agingDays: days,
+        agingBucket: bucket,
+        billerName: sale.user?.fullName || sale.user?.username || 'Staff',
+      };
+    });
+
+    const filteredItems = agingBucket === 'ALL'
+      ? enrichedItems
+      : enrichedItems.filter((i) => i.agingBucket === agingBucket);
+
+    const paginatedItems = filteredItems.slice(skip, skip + limit);
+
+    return {
+      summary: {
+        totalReceivables,
+        totalInvoices: totalCount,
+        totalCustomers: customerIdsSet.size,
+        agingBreakdown: agingSummary,
+        totalRefundLiability,
+        unresolvedRefundInvoicesCount: cancelledWithPayments.length,
+      },
+      items: paginatedItems,
+      pagination: {
+        page,
+        limit,
+        total: filteredItems.length,
+        totalPages: Math.ceil(filteredItems.length / limit) || 1,
+      },
+    };
+  }
+
+  /**
+   * 12. Date-range Payment Collections Report
+   */
+  static async getCollectionsReport(query: CollectionsReportQuery, user?: AuthenticatedUser) {
+    const { startDate, endDate, paymentMode, customerId, page = 1, limit = 50 } = query;
+    const skip = (page - 1) * limit;
+
+    const where: any = {};
+
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) where.createdAt.gte = new Date(startDate);
+      if (endDate) where.createdAt.lte = new Date(endDate + 'T23:59:59.999Z');
+    }
+
+    if (paymentMode) where.paymentMode = paymentMode;
+
+    if (customerId) {
+      where.sale = { customerId };
+    }
+
+    const [payments, totalCount] = await Promise.all([
+      prisma.payment.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          sale: {
+            select: {
+              id: true,
+              billNumber: true,
+              finalTotalAmount: true,
+              paidAmount: true,
+              paymentStatus: true,
+              customerNameSnapshot: true,
+              customerMobileSnapshot: true,
+              customer: { select: { id: true, name: true, mobile: true } },
+            },
+          },
+          user: { select: { id: true, fullName: true, username: true } },
+        },
+      }),
+      prisma.payment.count({ where }),
+    ]);
+
+    let totalCollectedAmount = 0;
+    const modeBreakdown: Record<string, number> = {
+      CASH: 0,
+      UPI: 0,
+      CARD: 0,
+      OTHER: 0,
+    };
+
+    const allPaymentsInPeriod = await prisma.payment.findMany({
+      where,
+      select: { amount: true, paymentMode: true },
+    });
+
+    for (const p of allPaymentsInPeriod) {
+      const amt = Number(p.amount);
+      totalCollectedAmount = round2(totalCollectedAmount + amt);
+      modeBreakdown[p.paymentMode] = round2((modeBreakdown[p.paymentMode] || 0) + amt);
+    }
+
+    const items = payments.map((p) => ({
+      id: p.id,
+      receiptNumber: p.receiptNumber || 'UPFRONT_BILL',
+      saleId: p.saleId,
+      billNumber: p.sale.billNumber,
+      customerName: p.sale.customer?.name || p.sale.customerNameSnapshot || 'Customer',
+      customerMobile: p.sale.customer?.mobile || p.sale.customerMobileSnapshot || '—',
+      paymentMode: p.paymentMode,
+      amount: round2(Number(p.amount)),
+      transactionReference: p.transactionReference || '—',
+      notes: p.notes || '—',
+      createdAt: p.createdAt,
+      collectedBy: p.user?.fullName || p.user?.username || 'System',
+    }));
+
+    return {
+      summary: {
+        totalCollectedAmount,
+        totalCollectionsCount: totalCount,
+        modeBreakdown,
+      },
+      items,
       pagination: {
         page,
         limit,

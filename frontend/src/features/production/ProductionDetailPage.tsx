@@ -12,6 +12,8 @@ import {
   User,
   FileText,
   TrendingUp,
+  Edit3,
+  History,
 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader/PageHeader';
 import { Breadcrumb } from '../../components/common/Breadcrumb/Breadcrumb';
@@ -23,6 +25,7 @@ import { ConfirmationDialog } from '../../components/feedback/ConfirmationDialog
 import { LoadingState } from '../../components/common/LoadingState/LoadingState';
 import { ErrorState } from '../../components/common/ErrorState/ErrorState';
 import { useToast } from '../../hooks/useToast';
+import { useAuth } from '../../hooks/useAuth';
 import { productionApi, ProductionEntry, ProductionStatus } from './production.api';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import './ProductionPage.css';
@@ -31,6 +34,8 @@ export const ProductionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { success: showSuccess, error: showError } = useToast();
+  const { user: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === 'ADMIN';
 
   const [entry, setEntry] = useState<ProductionEntry | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -45,6 +50,14 @@ export const ProductionDetailPage: React.FC = () => {
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const detailCancelReasonId = useId();
+
+  // Revise Modal
+  const [isReviseModalOpen, setIsReviseModalOpen] = useState(false);
+  const [revisedQuantityStr, setRevisedQuantityStr] = useState('');
+  const [reviseReason, setReviseReason] = useState('');
+  const [isRevising, setIsRevising] = useState(false);
+  const reviseQuantityId = useId();
+  const reviseReasonId = useId();
 
   const fetchEntry = useCallback(async () => {
     if (!id) return;
@@ -103,6 +116,47 @@ export const ProductionDetailPage: React.FC = () => {
       showError(err.message || 'Failed to cancel production entry');
     } finally {
       setIsCancelling(false);
+    }
+  };
+
+  // Revise Production (Admin Only, Downward Only)
+  const handleConfirmRevise = async () => {
+    if (!entry) return;
+    const currentEffective =
+      entry.effectiveQuantityProduced != null
+        ? Number(entry.effectiveQuantityProduced)
+        : Number(entry.quantityProduced);
+
+    const qty = parseFloat(revisedQuantityStr);
+    if (isNaN(qty) || qty <= 0 || qty >= currentEffective) {
+      showError(
+        `Revised quantity must be greater than zero and strictly less than ${currentEffective} ${entry.unit?.symbol}`
+      );
+      return;
+    }
+
+    if (!reviseReason.trim() || reviseReason.trim().length < 3) {
+      showError('Please enter a valid revision reason (min 3 characters)');
+      return;
+    }
+
+    setIsRevising(true);
+    try {
+      await productionApi.revise(entry.id, {
+        revisedQuantity: qty,
+        reason: reviseReason.trim(),
+      });
+      showSuccess(
+        `Production revised to ${qty} ${entry.unit?.symbol}. Aggregate stock adjusted!`
+      );
+      setIsReviseModalOpen(false);
+      setRevisedQuantityStr('');
+      setReviseReason('');
+      fetchEntry();
+    } catch (err: any) {
+      showError(err.message || 'Failed to revise production entry');
+    } finally {
+      setIsRevising(false);
     }
   };
 
@@ -171,6 +225,20 @@ export const ProductionDetailPage: React.FC = () => {
                 onClick={() => setIsCompleteDialogOpen(true)}
               >
                 Complete & Add Stock
+              </Button>
+            )}
+
+            {entry.status === 'COMPLETED' && isAdmin && (
+              <Button
+                variant="outline"
+                leftIcon={<Edit3 size={16} />}
+                onClick={() => {
+                  setRevisedQuantityStr('');
+                  setReviseReason('');
+                  setIsReviseModalOpen(true);
+                }}
+              >
+                Revise Production
               </Button>
             )}
 
@@ -252,12 +320,44 @@ export const ProductionDetailPage: React.FC = () => {
               <span className="detail-label">Product Code</span>
               <span className="detail-value">{entry.product?.code}</span>
             </div>
-            <div className="detail-row">
-              <span className="detail-label">Quantity Produced</span>
-              <span className="detail-value" style={{ fontSize: 'var(--font-size-lg)', color: 'var(--color-primary)' }}>
-                {entry.quantityProduced} {entry.unit?.symbol}
-              </span>
-            </div>
+            {entry.isRevised ? (
+              <>
+                <div className="detail-row">
+                  <span className="detail-label">Effective Quantity</span>
+                  <span
+                    className="detail-value"
+                    style={{
+                      fontSize: 'var(--font-size-lg)',
+                      color: 'var(--color-primary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <strong>
+                      {entry.effectiveQuantityProduced} {entry.unit?.symbol}
+                    </strong>
+                    <Badge variant="warning">Revised</Badge>
+                  </span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-label">Original Production</span>
+                  <span className="detail-value" style={{ color: 'var(--color-text-secondary)' }}>
+                    {entry.quantityProduced} {entry.unit?.symbol}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="detail-row">
+                <span className="detail-label">Quantity Produced</span>
+                <span
+                  className="detail-value"
+                  style={{ fontSize: 'var(--font-size-lg)', color: 'var(--color-primary)' }}
+                >
+                  {entry.quantityProduced} {entry.unit?.symbol}
+                </span>
+              </div>
+            )}
             <div className="detail-row">
               <span className="detail-label">Unit Type</span>
               <span className="detail-value">
@@ -333,6 +433,64 @@ export const ProductionDetailPage: React.FC = () => {
         </Card>
       </div>
 
+      {/* Revision History Card */}
+      {entry.revisions && entry.revisions.length > 0 && (
+        <Card title={`Revision History (${entry.revisions.length})`}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
+              <thead>
+                <tr
+                  style={{
+                    borderBottom: '1px solid var(--color-gray-200, #e5e7eb)',
+                    color: 'var(--color-gray-600, #4b5563)',
+                  }}
+                >
+                  <th style={{ padding: '8px 12px' }}>Rev #</th>
+                  <th style={{ padding: '8px 12px' }}>Date & Time</th>
+                  <th style={{ padding: '8px 12px' }}>Revised By</th>
+                  <th style={{ padding: '8px 12px' }}>Adjustment</th>
+                  <th style={{ padding: '8px 12px' }}>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entry.revisions.map((rev) => (
+                  <tr key={rev.id} style={{ borderBottom: '1px solid var(--color-gray-100, #f3f4f6)' }}>
+                    <td style={{ padding: '8px 12px', fontWeight: 600 }}>#{rev.revisionNumber}</td>
+                    <td style={{ padding: '8px 12px', color: 'var(--color-gray-600, #4b5563)' }}>
+                      {formatDateTime(rev.createdAt)}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      {rev.revisedBy?.fullName || rev.revisedBy?.username || 'Admin'}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span style={{ color: 'var(--color-gray-500, #6b7280)' }}>
+                        {rev.previousQuantity} {entry.unit?.symbol}
+                      </span>
+                      {' → '}
+                      <strong style={{ color: 'var(--color-primary)' }}>
+                        {rev.revisedQuantity} {entry.unit?.symbol}
+                      </strong>
+                      <span
+                        style={{
+                          color: 'var(--color-error, #dc2626)',
+                          marginLeft: '6px',
+                          fontSize: '12px',
+                        }}
+                      >
+                        (-{rev.quantityDelta} {entry.unit?.symbol})
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px', color: 'var(--color-gray-700, #374151)' }}>
+                      {rev.reason}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       {/* Complete Confirmation Dialog */}
       <ConfirmationDialog
         isOpen={isCompleteDialogOpen}
@@ -383,7 +541,10 @@ export const ProductionDetailPage: React.FC = () => {
                 <p style={{ marginTop: '2px' }}>
                   Cancelling this completed batch will automatically reverse{' '}
                   <strong>
-                    {entry.quantityProduced} {entry.unit?.symbol}
+                    {entry.effectiveQuantityProduced != null
+                      ? entry.effectiveQuantityProduced
+                      : entry.quantityProduced}{' '}
+                    {entry.unit?.symbol}
                   </strong>{' '}
                   from inventory!
                 </p>
@@ -426,6 +587,165 @@ export const ProductionDetailPage: React.FC = () => {
               disabled={!cancelReason.trim() || cancelReason.trim().length < 3}
             >
               Confirm Cancellation
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Revise Production Modal (Admin Only, Downward Only) */}
+      <Modal
+        isOpen={isReviseModalOpen}
+        onClose={() => !isRevising && setIsReviseModalOpen(false)}
+        title={`Revise Batch ${entry.batchNumber}`}
+        size="md"
+      >
+        <div className="production-form">
+          <div className="alert-box warning">
+            <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Downward Revision Only</strong>
+              <p style={{ marginTop: '2px' }}>
+                Revising will decrease effective production and immediately deduct the difference
+                from aggregate product inventory stock. Quantity increases must be recorded as a new
+                production run.
+              </p>
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '12px',
+              backgroundColor: 'var(--color-gray-50, #f9fafb)',
+              borderRadius: '8px',
+              marginBottom: '16px',
+            }}
+          >
+            <div className="detail-row">
+              <span className="detail-label">Current Effective Quantity</span>
+              <span className="detail-value" style={{ fontWeight: 600 }}>
+                {entry.effectiveQuantityProduced != null
+                  ? entry.effectiveQuantityProduced
+                  : entry.quantityProduced}{' '}
+                {entry.unit?.symbol}
+              </span>
+            </div>
+            {entry.isRevised && (
+              <div className="detail-row">
+                <span className="detail-label">Original Production</span>
+                <span className="detail-value" style={{ color: 'var(--color-gray-500)' }}>
+                  {entry.quantityProduced} {entry.unit?.symbol}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor={reviseQuantityId}>
+              Revised Quantity ({entry.unit?.symbol}){' '}
+              <span style={{ color: 'var(--color-error)' }}>*</span>
+            </label>
+            <input
+              id={reviseQuantityId}
+              type="number"
+              step="any"
+              min="0.001"
+              className="form-input"
+              placeholder={`Enter new quantity (< ${
+                entry.effectiveQuantityProduced != null
+                  ? entry.effectiveQuantityProduced
+                  : entry.quantityProduced
+              })`}
+              value={revisedQuantityStr}
+              onChange={(e) => setRevisedQuantityStr(e.target.value)}
+              disabled={isRevising}
+              autoFocus
+            />
+            {revisedQuantityStr && !isNaN(parseFloat(revisedQuantityStr)) && (
+              <div style={{ marginTop: '6px', fontSize: '13px' }}>
+                {parseFloat(revisedQuantityStr) <= 0 ? (
+                  <span style={{ color: 'var(--color-error)' }}>
+                    Quantity must be greater than zero.
+                  </span>
+                ) : parseFloat(revisedQuantityStr) >=
+                  (entry.effectiveQuantityProduced != null
+                    ? Number(entry.effectiveQuantityProduced)
+                    : Number(entry.quantityProduced)) ? (
+                  <span style={{ color: 'var(--color-error)' }}>
+                    Revised quantity must be strictly less than current quantity (
+                    {entry.effectiveQuantityProduced != null
+                      ? entry.effectiveQuantityProduced
+                      : entry.quantityProduced}{' '}
+                    {entry.unit?.symbol}).
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--color-success, #16a34a)', fontWeight: 500 }}>
+                    Stock to deduct: -
+                    {Math.round(
+                      ((entry.effectiveQuantityProduced != null
+                        ? Number(entry.effectiveQuantityProduced)
+                        : Number(entry.quantityProduced)) -
+                        parseFloat(revisedQuantityStr)) *
+                        1000
+                    ) / 1000}{' '}
+                    {entry.unit?.symbol}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor={reviseReasonId}>
+              Revision Reason (Mandatory){' '}
+              <span style={{ color: 'var(--color-error)' }}>*</span>
+            </label>
+            <textarea
+              id={reviseReasonId}
+              rows={3}
+              maxLength={255}
+              className="form-textarea"
+              placeholder="State why this production entry is being adjusted (e.g. moisture loss, packing defect, QC trim)..."
+              value={reviseReason}
+              onChange={(e) => setReviseReason(e.target.value)}
+              disabled={isRevising}
+            />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                fontSize: '11px',
+                color: 'var(--color-gray-400)',
+              }}
+            >
+              {reviseReason.trim().length} / 255
+            </div>
+          </div>
+
+          <div className="modal-action-footer">
+            <Button
+              variant="secondary"
+              onClick={() => setIsReviseModalOpen(false)}
+              disabled={isRevising}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleConfirmRevise}
+              isLoading={isRevising}
+              disabled={
+                !revisedQuantityStr ||
+                isNaN(parseFloat(revisedQuantityStr)) ||
+                parseFloat(revisedQuantityStr) <= 0 ||
+                parseFloat(revisedQuantityStr) >=
+                  (entry.effectiveQuantityProduced != null
+                    ? Number(entry.effectiveQuantityProduced)
+                    : Number(entry.quantityProduced)) ||
+                !reviseReason.trim() ||
+                reviseReason.trim().length < 3
+              }
+            >
+              Confirm Revision
             </Button>
           </div>
         </div>

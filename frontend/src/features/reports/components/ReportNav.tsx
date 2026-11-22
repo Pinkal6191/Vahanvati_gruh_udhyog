@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   FileSpreadsheet,
   Banknote,
+  Wallet,
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { hasRole } from '../../../utils/rbac';
@@ -55,6 +56,12 @@ const REPORT_NAV_ITEMS: ReportNavItem[] = [
     label: 'Customers',
     path: '/reports/customers',
     icon: <Users size={15} />,
+    allowedRoles: ['ADMIN', 'OUTLET'],
+  },
+  {
+    label: 'Outstanding Dues',
+    path: '/customers/outstanding',
+    icon: <Wallet size={15} />,
     allowedRoles: ['ADMIN', 'OUTLET'],
   },
   {

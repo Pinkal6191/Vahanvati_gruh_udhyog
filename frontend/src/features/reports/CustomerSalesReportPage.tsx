@@ -7,6 +7,7 @@ import {
   TrendingUp,
   ArrowUpDown,
   Eye,
+  Wallet,
 } from 'lucide-react';
 import { ReportHeader } from './components/ReportHeader';
 import { ReportNav } from './components/ReportNav';
@@ -202,6 +203,27 @@ export const CustomerSalesReportPage: React.FC = () => {
       ),
     },
     {
+      key: 'totalOutstanding',
+      header: 'Outstanding (Due)',
+      align: 'right' as const,
+      cell: (row: CustomerSaleRecord) => {
+        const due = Number(row.totalOutstanding || 0);
+        return (
+          <span
+            style={{
+              textAlign: 'right',
+              display: 'block',
+              fontWeight: due > 0 ? 700 : 500,
+              color: due > 0 ? '#dc2626' : '#6b7280',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {formatCurrency(due)}
+          </span>
+        );
+      },
+    },
+    {
       key: 'lastPurchaseDate',
       header: 'Last Active',
       cell: (row: CustomerSaleRecord) => (
@@ -336,6 +358,15 @@ export const CustomerSalesReportPage: React.FC = () => {
               subtitle="Repeat / Total customers"
               badge={{ text: 'Retention', variant: 'brand' }}
               icon={<TrendingUp size={18} />}
+              isLoading={isLoading}
+            />
+
+            <ReportKpiCard
+              title="Customer Outstanding Dues"
+              value={formatCurrency(customerData?.summary?.totalReceivable || 0)}
+              subtitle={`${customerData?.summary?.customersWithDuesCount || 0} customers with active dues`}
+              badge={{ text: 'Receivables', variant: 'warning' }}
+              icon={<Wallet size={18} />}
               isLoading={isLoading}
             />
           </div>

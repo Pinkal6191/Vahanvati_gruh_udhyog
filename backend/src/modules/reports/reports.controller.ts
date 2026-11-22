@@ -524,4 +524,28 @@ export class ReportsController {
       next(err);
     }
   }
+
+  /**
+   * 16. GET /api/v1/reports/outstanding/invoices
+   */
+  static async getOutstandingInvoicesReport(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await ReportsService.getOutstandingInvoicesReport(req.query as any, req.user);
+      res.status(200).json({ success: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * 17. GET /api/v1/reports/collections
+   */
+  static async getCollectionsReport(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await ReportsService.getCollectionsReport(req.query as any, req.user);
+      res.status(200).json({ success: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

@@ -80,6 +80,9 @@ export function createApp(): Express {
         service: 'Vahanvati Gruh Udhyog Backend',
         environment: env.NODE_ENV,
         database: 'connected',
+        features: {
+          creditSales: env.ENABLE_CREDIT_SALES,
+        },
       });
     } catch (error) {
       next(error);

@@ -81,5 +81,71 @@ export class SalesController {
       next(err);
     }
   }
+
+  static async checkIdempotency(req: Request, res: Response, next: NextFunction) {
+    try {
+      const key = req.params.key;
+      const result = await SalesService.getSaleByIdempotencyKey(key);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async discardIdempotency(req: Request, res: Response, next: NextFunction) {
+    try {
+      const key = req.params.key;
+      const result = await SalesService.discardIdempotencyKey(key, req.body?.payloadHash);
+      if (!result.success && result.code === 'ALREADY_COMMITTED') {
+        res.status(409).json({ success: false, data: result });
+      } else {
+        res.status(200).json({ success: true, data: result });
+      }
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async collectPayment(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await SalesService.collectPayment(
+        (req as any).user!.id,
+        (req as any).user!.role,
+        req.params.id,
+        req.body
+      );
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getInvoicePayments(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await SalesService.getInvoicePayments(req.params.id);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getCustomerOutstanding(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await SalesService.getCustomerOutstanding(req.query as any);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getCustomerOutstandingInvoices(req: Request, res: Response, next: NextFunction) {
+    try {
+      const customerId = req.params.id || req.params.customerId;
+      const result = await SalesService.getCustomerOutstandingInvoices(customerId);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 

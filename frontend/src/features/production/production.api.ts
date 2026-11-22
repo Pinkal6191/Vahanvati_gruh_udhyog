@@ -17,10 +17,27 @@ export interface ProductionUser {
   username: string;
 }
 
+export interface ProductionRevision {
+  id: string;
+  revisionNumber: number;
+  previousQuantity: number;
+  revisedQuantity: number;
+  quantityDelta: number;
+  previousBaseWeight: number;
+  revisedBaseWeight: number;
+  baseWeightDelta: number;
+  reason: string;
+  revisedBy?: ProductionUser | null;
+  createdAt: string;
+}
+
 export interface ProductionEntry {
   id: string;
   productId: string;
   quantityProduced: number;
+  effectiveQuantityProduced?: number | null;
+  effectiveBaseWeight?: number | null;
+  isRevised?: boolean;
   unitId: string;
   batchNumber: string;
   productionDate: string;
@@ -37,6 +54,7 @@ export interface ProductionEntry {
   unit: Unit;
   user: ProductionUser;
   cancelledByUser?: ProductionUser | null;
+  revisions?: ProductionRevision[];
 }
 
 export interface ProductionSummary {
@@ -89,6 +107,11 @@ export interface UpdateProductionPayload {
   notes?: string;
 }
 
+export interface ReviseProductionPayload {
+  revisedQuantity: number;
+  reason: string;
+}
+
 export const productionApi = {
   getSummary: async (): Promise<ProductionSummary> => {
     const response = await apiClient.get<ProductionSummary>('/production/summary');
@@ -134,6 +157,11 @@ export const productionApi = {
 
   cancel: async (id: string, reason: string): Promise<ProductionEntry> => {
     const response = await apiClient.post<ProductionEntry>(`/production/${id}/cancel`, { reason });
+    return response.data;
+  },
+
+  revise: async (id: string, payload: ReviseProductionPayload): Promise<ProductionEntry> => {
+    const response = await apiClient.post<ProductionEntry>(`/production/${id}/revise`, payload);
     return response.data;
   },
 };

@@ -17,6 +17,7 @@
     "test:step5": "tsx tests/step5-billing.test.ts",
     "test:step6": "tsx tests/step6-stock.test.ts",
     "test:step7": "tsx tests/step7-production.test.ts",
+    "test:step7b": "tsx tests/step7b-production-revision-and-idempotency.test.ts",
     "test:step8": "tsx tests/step8-sales-returns.test.ts",
     "test:step9": "tsx tests/step9-reporting.test.ts",
     "test:step2f": "tsx tests/step2f-statutory-reports.test.ts",

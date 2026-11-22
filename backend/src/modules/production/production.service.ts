@@ -1,11 +1,12 @@
 import { prisma } from '../../config/database.js';
-import { NotFoundError, BadRequestError } from '../../common/errors/app-error.js';
+import { NotFoundError, BadRequestError, InsufficientStockError } from '../../common/errors/app-error.js';
 import { StockService } from '../inventory/stock.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   CreateProductionInput,
   UpdateProductionInput,
   CancelProductionInput,
+  ReviseProductionInput,
   ProductionQueryInput,
 } from './production.validation.js';
 import { MovementType, ReferenceType, ProductionStatus, Prisma } from '@prisma/client';
@@ -104,8 +105,11 @@ export class ProductionService {
           batchNumber: input.batchNumber?.trim() || null,
           productId: input.productId,
           quantityProduced: new Prisma.Decimal(input.quantityProduced),
+          effectiveQuantityProduced: isCompleted ? new Prisma.Decimal(input.quantityProduced) : null,
           unitId: input.unitId,
           baseWeightAdded: new Prisma.Decimal(baseWeightAdded),
+          effectiveBaseWeight: isCompleted ? new Prisma.Decimal(baseWeightAdded) : null,
+          isRevised: false,
           status,
           productionDate: new Date(input.productionDate),
           expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
@@ -261,11 +265,12 @@ export class ProductionService {
           id: string;
           status: string;
           product_id: string;
+          quantity_produced: Prisma.Decimal;
           base_weight_added: Prisma.Decimal;
           production_number: string;
           batch_number: string | null;
         }>
-      >`SELECT id, status, product_id, base_weight_added, production_number, batch_number FROM production_entries WHERE id = ${id}::uuid FOR UPDATE`;
+      >`SELECT id, status, product_id, quantity_produced, base_weight_added, production_number, batch_number FROM production_entries WHERE id = ${id}::uuid FOR UPDATE`;
 
       if (!lockedRows || lockedRows.length === 0) {
         throw new NotFoundError(`Production entry with ID ${id} not found`);
@@ -290,6 +295,9 @@ export class ProductionService {
         data: {
           status: ProductionStatus.COMPLETED,
           completedAt: new Date(),
+          effectiveQuantityProduced: locked.quantity_produced,
+          effectiveBaseWeight: locked.base_weight_added,
+          isRevised: false,
         },
         include: {
           product: { select: { id: true, name: true, code: true } },
@@ -354,9 +362,10 @@ export class ProductionService {
           status: string;
           product_id: string;
           base_weight_added: Prisma.Decimal;
+          effective_base_weight: Prisma.Decimal | null;
           production_number: string;
         }>
-      >`SELECT id, status, product_id, base_weight_added, production_number FROM production_entries WHERE id = ${id}::uuid FOR UPDATE`;
+      >`SELECT id, status, product_id, base_weight_added, effective_base_weight, production_number FROM production_entries WHERE id = ${id}::uuid FOR UPDATE`;
 
       if (!lockedRows || lockedRows.length === 0) {
         throw new NotFoundError(`Production entry with ID ${id} not found`);
@@ -369,7 +378,13 @@ export class ProductionService {
       }
 
       const wasCompleted = locked.status === ProductionStatus.COMPLETED;
-      const baseWeightAdded = Number(locked.base_weight_added);
+      const effectiveBaseWeight =
+        locked.effective_base_weight != null
+          ? Number(locked.effective_base_weight)
+          : Number(locked.base_weight_added);
+
+      // 1.1 Set transaction verification token for PostgreSQL fail-closed guard trigger
+      await tx.$executeRaw`SELECT set_config('app.effective_cancellation_verified', 'true', true)`;
 
       // 2. Mark as CANCELLED
       const cancelledEntry = await tx.productionEntry.update({
@@ -382,15 +397,21 @@ export class ProductionService {
           product: { select: { id: true, name: true, code: true } },
           unit: true,
           user: { select: { id: true, fullName: true, username: true } },
+          revisions: {
+            include: {
+              user: { select: { id: true, fullName: true, username: true } },
+            },
+            orderBy: { revisionNumber: 'asc' },
+          },
         },
       });
 
-      // 3. If it was COMPLETED, reverse the stock using StockService.decreaseStock
+      // 3. If it was COMPLETED, reverse the current effective stock using StockService.decreaseStock
       if (wasCompleted) {
         await StockService.decreaseStock(
           {
             productId: locked.product_id,
-            quantityDelta: baseWeightAdded,
+            quantityDelta: effectiveBaseWeight,
             movementType: MovementType.ADJUSTMENT_OUT,
             referenceType: ReferenceType.PRODUCTION,
             referenceId: id,
@@ -413,11 +434,189 @@ export class ProductionService {
           status: ProductionStatus.CANCELLED,
           reason: input.reason.trim(),
           stockReversed: wasCompleted,
+          reversedBaseWeight: wasCompleted ? effectiveBaseWeight : 0,
         },
         ipAddress,
       });
 
       return cancelledEntry;
+    });
+  }
+
+  /**
+   * REVISE PRODUCTION ENTRY
+   * - Authorized Admin only
+   * - Downward adjustments only (revisedQuantity < currentEffectiveQuantity)
+   * - Mandatory reason
+   * - Deducts incremental difference from aggregate product stock via StockService.decreaseStock
+   * - Rejects if current aggregate stock < difference
+   * - Preserves original quantityProduced and baseWeightAdded immutably
+   * - Inserts audit entry in ProductionRevision
+   */
+  static async reviseProduction(
+    id: string,
+    userId: string,
+    input: ReviseProductionInput,
+    userRole: string = 'ADMIN',
+    ipAddress?: string | null
+  ) {
+    return prisma.$transaction(async (tx) => {
+      // 1. Lock production entry row FOR UPDATE
+      const lockedRows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          status: string;
+          product_id: string;
+          unit_id: string;
+          quantity_produced: Prisma.Decimal;
+          effective_quantity_produced: Prisma.Decimal | null;
+          base_weight_added: Prisma.Decimal;
+          effective_base_weight: Prisma.Decimal | null;
+          is_revised: boolean;
+          production_number: string;
+          batch_number: string | null;
+        }>
+      >`SELECT id, status, product_id, unit_id, quantity_produced, effective_quantity_produced, base_weight_added, effective_base_weight, is_revised, production_number, batch_number FROM production_entries WHERE id = ${id}::uuid FOR UPDATE`;
+
+      if (!lockedRows || lockedRows.length === 0) {
+        throw new NotFoundError(`Production entry with ID ${id} not found`);
+      }
+
+      const locked = lockedRows[0];
+
+      // 2. Validate status: only COMPLETED entries can be revised
+      if (locked.status === ProductionStatus.DRAFT) {
+        throw new BadRequestError('Draft production entries cannot be revised. Please edit the draft directly.');
+      }
+
+      if (locked.status === ProductionStatus.CANCELLED) {
+        throw new BadRequestError(`Cannot revise cancelled production entry #${locked.production_number}`);
+      }
+
+      if (locked.status !== ProductionStatus.COMPLETED) {
+        throw new BadRequestError(`Only completed production entries can be revised. Current status: ${locked.status}`);
+      }
+
+      // 3. Determine current effective values
+      const currentEffectiveQuantity =
+        locked.effective_quantity_produced != null
+          ? Number(locked.effective_quantity_produced)
+          : Number(locked.quantity_produced);
+
+      const currentEffectiveBaseWeight =
+        locked.effective_base_weight != null
+          ? Number(locked.effective_base_weight)
+          : Number(locked.base_weight_added);
+
+      // 4. Downward-only rule: revisedQuantity must be strictly less than currentEffectiveQuantity
+      if (input.revisedQuantity >= currentEffectiveQuantity) {
+        throw new BadRequestError(
+          `Revised quantity (${input.revisedQuantity}) must be strictly less than current effective quantity (${currentEffectiveQuantity}). Quantity increases must be recorded as a new production entry.`
+        );
+      }
+
+      // 5. Fetch unit for conversion multiplier
+      const unit = await tx.unit.findUnique({
+        where: { id: locked.unit_id },
+      });
+
+      if (!unit) {
+        throw new NotFoundError(`Unit with ID ${locked.unit_id} not found`);
+      }
+
+      const baseMultiplier = Number(unit.conversionFactorToBase);
+      const revisedBaseWeight = Math.round(input.revisedQuantity * baseMultiplier * 1000) / 1000;
+
+      const quantityDelta = Math.round((currentEffectiveQuantity - input.revisedQuantity) * 1000) / 1000;
+      const baseWeightDelta = Math.round((currentEffectiveBaseWeight - revisedBaseWeight) * 1000) / 1000;
+
+      if (baseWeightDelta <= 0) {
+        throw new BadRequestError('Effective base weight reduction must be greater than zero');
+      }
+
+      // 6. Next revision number
+      const latestRevision = await tx.productionRevision.findFirst({
+        where: { productionEntryId: id },
+        orderBy: { revisionNumber: 'desc' },
+        select: { revisionNumber: true },
+      });
+      const nextRevisionNumber = (latestRevision?.revisionNumber ?? 0) + 1;
+
+      // 7. Deduct stock difference from aggregate stock via StockService.decreaseStock
+      // This automatically locks the stock row FOR UPDATE and verifies currentBalance >= baseWeightDelta
+      await StockService.decreaseStock(
+        {
+          productId: locked.product_id,
+          quantityDelta: baseWeightDelta,
+          movementType: MovementType.ADJUSTMENT_OUT,
+          referenceType: ReferenceType.PRODUCTION,
+          referenceId: id,
+          notes: `Production #${locked.production_number} Rev.${nextRevisionNumber}: ${input.reason.trim()} (-${quantityDelta} ${unit.symbol})`,
+          userId,
+        },
+        tx
+      );
+
+      // 8. Create immutable revision record
+      await tx.productionRevision.create({
+        data: {
+          productionEntryId: id,
+          revisionNumber: nextRevisionNumber,
+          previousQuantity: new Prisma.Decimal(currentEffectiveQuantity),
+          revisedQuantity: new Prisma.Decimal(input.revisedQuantity),
+          quantityDelta: new Prisma.Decimal(quantityDelta),
+          previousBaseWeight: new Prisma.Decimal(currentEffectiveBaseWeight),
+          revisedBaseWeight: new Prisma.Decimal(revisedBaseWeight),
+          baseWeightDelta: new Prisma.Decimal(baseWeightDelta),
+          reason: input.reason.trim(),
+          revisedBy: userId,
+        },
+      });
+
+      // 9. Update production entry effective quantity and base weight
+      const updatedEntry = await tx.productionEntry.update({
+        where: { id },
+        data: {
+          effectiveQuantityProduced: new Prisma.Decimal(input.revisedQuantity),
+          effectiveBaseWeight: new Prisma.Decimal(revisedBaseWeight),
+          isRevised: true,
+        },
+        include: {
+          product: { select: { id: true, name: true, code: true } },
+          unit: true,
+          user: { select: { id: true, fullName: true, username: true } },
+          revisions: {
+            include: {
+              user: { select: { id: true, fullName: true, username: true } },
+            },
+            orderBy: { revisionNumber: 'asc' },
+          },
+        },
+      });
+
+      // 10. Audit Log
+      await AuditService.log({
+        userId,
+        userRole,
+        action: 'REVISE_PRODUCTION',
+        entityType: 'PRODUCTION',
+        entityId: id,
+        oldValues: {
+          effectiveQuantity: currentEffectiveQuantity,
+          effectiveBaseWeight: currentEffectiveBaseWeight,
+        },
+        newValues: {
+          revisedQuantity: input.revisedQuantity,
+          revisedBaseWeight,
+          quantityDelta,
+          baseWeightDelta,
+          revisionNumber: nextRevisionNumber,
+          reason: input.reason.trim(),
+        },
+        ipAddress,
+      });
+
+      return updatedEntry;
     });
   }
 
@@ -519,10 +718,15 @@ export class ProductionService {
       productName: e.product.name,
       productCode: e.product.code,
       quantityProduced: Number(e.quantityProduced),
+      effectiveQuantityProduced:
+        e.effectiveQuantityProduced != null ? Number(e.effectiveQuantityProduced) : Number(e.quantityProduced),
       unitId: e.unitId,
       unitName: e.unit.name,
       unitSymbol: e.unit.symbol,
       baseWeightAdded: Number(e.baseWeightAdded),
+      effectiveBaseWeight:
+        e.effectiveBaseWeight != null ? Number(e.effectiveBaseWeight) : Number(e.baseWeightAdded),
+      isRevised: e.isRevised,
       status: e.status,
       batchNumber: e.batchNumber,
       productionDate: e.productionDate,
@@ -558,6 +762,12 @@ export class ProductionService {
         product: { select: { id: true, name: true, code: true, gujaratiName: true, primaryUnit: true } },
         unit: true,
         user: { select: { id: true, fullName: true, username: true } },
+        revisions: {
+          include: {
+            user: { select: { id: true, fullName: true, username: true } },
+          },
+          orderBy: { revisionNumber: 'asc' },
+        },
       },
     });
 
@@ -572,10 +782,15 @@ export class ProductionService {
       productName: entry.product.name,
       productCode: entry.product.code,
       quantityProduced: Number(entry.quantityProduced),
+      effectiveQuantityProduced:
+        entry.effectiveQuantityProduced != null ? Number(entry.effectiveQuantityProduced) : Number(entry.quantityProduced),
       unitId: entry.unitId,
       unitName: entry.unit.name,
       unitSymbol: entry.unit.symbol,
       baseWeightAdded: Number(entry.baseWeightAdded),
+      effectiveBaseWeight:
+        entry.effectiveBaseWeight != null ? Number(entry.effectiveBaseWeight) : Number(entry.baseWeightAdded),
+      isRevised: entry.isRevised,
       status: entry.status,
       batchNumber: entry.batchNumber,
       productionDate: entry.productionDate,
@@ -588,6 +803,19 @@ export class ProductionService {
       product: entry.product,
       unit: entry.unit,
       user: entry.user,
+      revisions: (entry.revisions || []).map((r) => ({
+        id: r.id,
+        revisionNumber: r.revisionNumber,
+        previousQuantity: Number(r.previousQuantity),
+        revisedQuantity: Number(r.revisedQuantity),
+        quantityDelta: Number(r.quantityDelta),
+        previousBaseWeight: Number(r.previousBaseWeight),
+        revisedBaseWeight: Number(r.revisedBaseWeight),
+        baseWeightDelta: Number(r.baseWeightDelta),
+        reason: r.reason,
+        revisedBy: r.user ? { id: r.user.id, fullName: r.user.fullName, username: r.user.username } : null,
+        createdAt: r.createdAt,
+      })),
     };
   }
 }

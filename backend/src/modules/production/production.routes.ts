@@ -7,6 +7,7 @@ import {
   createProductionSchema,
   updateProductionSchema,
   cancelProductionSchema,
+  reviseProductionSchema,
   productionQuerySchema,
 } from './production.validation.js';
 
@@ -65,6 +66,14 @@ router.post(
   authorize(['ADMIN', 'PRODUCTION']),
   validate({ body: cancelProductionSchema }),
   ProductionController.cancelProduction
+);
+
+// Revise production entry (Authorized Admin only, downward adjustments only)
+router.post(
+  '/:id/revise',
+  authorize(['ADMIN']),
+  validate({ body: reviseProductionSchema }),
+  ProductionController.reviseProduction
 );
 
 export default router;

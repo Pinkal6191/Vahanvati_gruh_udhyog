@@ -3,6 +3,20 @@ import dotenv from 'dotenv';
 import path from 'path';
 
 dotenv.config();
+dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
+
+// Safe boolean parsing that correctly treats "false", "0", "no", and "" as false
+const booleanEnv = (defaultValue: boolean) =>
+  z.preprocess((val) => {
+    if (val === undefined || val === null) return defaultValue;
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const trimmed = val.trim().toLowerCase();
+      if (['true', '1', 'yes'].includes(trimmed)) return true;
+      if (['false', '0', 'no', ''].includes(trimmed)) return false;
+    }
+    return Boolean(val);
+  }, z.boolean());
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -16,7 +30,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('*'),
   INVOICE_PREFIX: z.string().default('VGU'),
   DEFAULT_CUSTOMER_TYPE: z.enum(['INDIAN', 'NRI']).default('INDIAN'),
-  ALLOW_NEGATIVE_STOCK: z.coerce.boolean().default(false),
+  ALLOW_NEGATIVE_STOCK: booleanEnv(false),
+  ENABLE_CREDIT_SALES: booleanEnv(true),
 });
 
 const parsed = envSchema.safeParse(process.env);

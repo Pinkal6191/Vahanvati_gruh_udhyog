@@ -67,6 +67,10 @@ export interface BusinessSummaryResponse {
     outOfStockCount: number;
   };
   paymentSummary: Record<string, number>;
+  receivables?: {
+    totalOutstanding: number;
+    pendingInvoicesCount: number;
+  };
   topProducts: Array<{
     productId: string;
     productName: string;
@@ -162,6 +166,8 @@ export interface CustomerSaleRecord {
   customerType: string;
   billsCount: number;
   totalPurchases: number;
+  totalPaid?: number;
+  totalOutstanding?: number;
   totalWeight: number;
   averageBillValue: number;
   lastPurchaseDate: string;
@@ -174,6 +180,8 @@ export interface CustomerReportResponse {
     repeatCustomerCount: number;
     singlePurchaseCustomerCount: number;
     repeatPercentage: number;
+    totalReceivable?: number;
+    customersWithDuesCount?: number;
   };
   data: CustomerSaleRecord[];
   pagination: {
@@ -201,6 +209,8 @@ export interface CustomerHistoryResponse {
   summary: {
     totalBills: number;
     totalPurchases: number;
+    totalPaid?: number;
+    totalOutstanding?: number;
     firstPurchaseDate: string | null;
     lastPurchaseDate: string | null;
     averageBillValue: number;

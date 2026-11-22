@@ -69,10 +69,12 @@ export const createSaleSchema = z
         },
         { message: 'Discount cannot have more than 2 decimal places' }
       ),
-    payments: z.array(salePaymentSchema).min(1, 'At least one payment entry is required'),
+    payments: z.array(salePaymentSchema).default([]),
     paidAmount: z
       .number({ required_error: 'Paid amount is required' })
       .min(0, 'Paid amount cannot be negative'),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be in YYYY-MM-DD format').optional().nullable(),
+    idempotencyKey: z.string().min(1).max(100).optional().nullable(),
   })
   .superRefine((data: any, ctx) => {
     // Explicitly reject untrusted client-supplied header totals
@@ -86,7 +88,47 @@ export const createSaleSchema = z
         });
       }
     }
+
+    // Payment validation relative to paidAmount
+    if (data.paidAmount > 0 && (!data.payments || data.payments.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Payment mode and details are required when paid amount is greater than zero.',
+        path: ['payments'],
+      });
+    }
+
+    if (data.paidAmount === 0 && data.payments && data.payments.length > 0) {
+      const sum = data.payments.reduce((acc: number, p: any) => acc + (p.amount || 0), 0);
+      if (sum > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Payment entries cannot exceed paid amount of zero for credit sale.',
+          path: ['payments'],
+        });
+      }
+    }
   });
+
+export const collectPaymentSchema = z.object({
+  amount: z
+    .number({ required_error: 'Collection amount is required' })
+    .positive('Collection amount must be positive')
+    .refine(
+      (val) => {
+        const str = val.toString();
+        const decimalPart = str.split('.')[1];
+        return !decimalPart || decimalPart.length <= 2;
+      },
+      { message: 'Collection amount cannot have more than 2 decimal places' }
+    ),
+  paymentMode: z.nativeEnum(PaymentMode, {
+    errorMap: () => ({ message: 'Payment mode must be CASH, UPI, CARD, or OTHER' }),
+  }),
+  transactionReference: z.string().max(100).optional().nullable(),
+  notes: z.string().max(255).optional().nullable(),
+  idempotencyKey: z.string().min(1).max(100).optional().nullable(),
+});
 
 export const cancelSaleSchema = z.object({
   reason: z
@@ -113,5 +155,6 @@ export const salesQuerySchema = z.object({
 export type CreateSaleItemInput = z.infer<typeof createSaleItemSchema>;
 export type SalePaymentInput = z.infer<typeof salePaymentSchema>;
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;
+export type CollectPaymentInput = z.infer<typeof collectPaymentSchema>;
 export type CancelSaleInput = z.infer<typeof cancelSaleSchema>;
 export type SalesQueryInput = z.infer<typeof salesQuerySchema>;

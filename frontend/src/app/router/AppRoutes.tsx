@@ -16,6 +16,7 @@ import { SalesReturnDetailPage } from '../../features/sales-returns/SalesReturnD
 import { SalesReturnsHistoryPage } from '../../features/sales-returns/SalesReturnsHistoryPage';
 import { CustomersPage } from '../../features/customers/CustomersPage';
 import { CustomerHistoryPage } from '../../features/customers/CustomerHistoryPage';
+import { CustomerOutstandingPage } from '../../features/customers/CustomerOutstandingPage';
 import { StockPage } from '../../features/inventory/StockPage';
 import { StockMovementsPage } from '../../features/inventory/StockMovementsPage';
 import { ProductionPage } from '../../features/production/ProductionPage';
@@ -124,12 +125,20 @@ export const AppRoutes: React.FC = () => {
           }
         />
 
-        {/* Customer Directory - Admin & Outlet */}
+        {/* Customer Directory & Outstanding - Admin & Outlet */}
         <Route
           path="/customers"
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'OUTLET']}>
               <CustomersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/customers/outstanding"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'OUTLET']}>
+              <CustomerOutstandingPage />
             </ProtectedRoute>
           }
         />

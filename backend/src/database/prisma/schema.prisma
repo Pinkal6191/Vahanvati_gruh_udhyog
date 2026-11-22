@@ -115,6 +115,7 @@ model User {
   auditLogs         AuditLog[]
   payments          Payment[]
   pricesCreated     ProductPrice[]    @relation("PricesCreated")
+  productionRevisions ProductionRevision[]
 
   @@map("users")
 }
@@ -350,24 +351,50 @@ model Sale {
   paidAmount             Decimal       @map("paid_amount") @db.Decimal(12, 2)
   changeReturned         Decimal       @default(0.00) @map("change_returned") @db.Decimal(12, 2)
   paymentStatus          PaymentStatus @default(PAID) @map("payment_status")
+  dueDate                DateTime?     @map("due_date") @db.Date
   saleStatus             SaleStatus    @default(COMPLETED) @map("sale_status")
   cancellationReason     String?       @map("cancellation_reason") @db.VarChar(255)
+  idempotencyKey         String?       @unique @map("idempotency_key") @db.VarChar(100)
+  payloadHash            String?       @map("payload_hash") @db.VarChar(64)
   createdBy              String        @map("created_by") @db.Uuid
   createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  user         User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
-  items        SaleItem[]
-  payments     Payment[]
-  salesReturns SalesReturn[]
+  customer               Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  user                   User                     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  items                  SaleItem[]
+  payments               Payment[]
+  salesReturns           SalesReturn[]
+  idempotencyReservations IdempotencyReservation[]
 
   @@index([billNumber])
   @@index([createdAt])
   @@index([customerId])
+  @@index([customerId, paymentStatus])
   @@index([saleType, createdAt])
   @@map("sales")
+}
+
+enum IdempotencyStatus {
+  PROCESSING
+  COMPLETED
+  DISCARDED
+}
+
+model IdempotencyReservation {
+  idempotencyKey String            @id @map("idempotency_key") @db.VarChar(100)
+  payloadHash    String            @map("payload_hash") @db.VarChar(64)
+  status         IdempotencyStatus @default(PROCESSING)
+  saleId         String?           @map("sale_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  sale           Sale?             @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@map("idempotency_reservations")
 }
 
 model SaleItem {
@@ -400,11 +427,13 @@ model SaleItem {
 
 model Payment {
   id                   String      @id @default(uuid()) @db.Uuid
+  receiptNumber        String?     @unique @map("receipt_number") @db.VarChar(50)
   saleId               String      @map("sale_id") @db.Uuid
   paymentMode          PaymentMode @map("payment_mode")
   amount               Decimal     @db.Decimal(12, 2)
   transactionReference String?     @map("transaction_reference") @db.VarChar(100)
   notes                String?     @db.VarChar(255)
+  idempotencyKey       String?     @unique @map("idempotency_key") @db.VarChar(100)
   createdBy            String?     @map("created_by") @db.Uuid
   createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -414,6 +443,14 @@ model Payment {
 
   @@index([saleId])
   @@map("payments")
+}
+
+model ReceiptCounter {
+  counterDate  String   @id @map("counter_date") @db.VarChar(8)
+  lastSequence Int      @default(0) @map("last_sequence")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("receipt_counters")
 }
 
 // ==========================================
@@ -479,28 +516,55 @@ model ProductionEntry {
   productionNumber String           @unique @map("production_number") @db.VarChar(50)
   batchNumber      String?          @map("batch_number") @db.VarChar(50)
   productId        String           @map("product_id") @db.Uuid
-  quantityProduced Decimal          @map("quantity_produced") @db.Decimal(10, 3)
-  unitId           String           @map("unit_id") @db.Uuid
-  baseWeightAdded  Decimal          @map("base_weight_added") @db.Decimal(10, 3)
-  status           ProductionStatus @default(COMPLETED) @map("status")
-  productionDate   DateTime         @map("production_date") @db.Date
-  expiryDate       DateTime?        @map("expiry_date") @db.Date
-  completedAt      DateTime?        @map("completed_at") @db.Timestamptz(6)
-  notes            String?          @db.Text
-  createdBy        String           @map("created_by") @db.Uuid
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  quantityProduced          Decimal              @map("quantity_produced") @db.Decimal(10, 3)
+  effectiveQuantityProduced Decimal?             @map("effective_quantity_produced") @db.Decimal(10, 3)
+  unitId                    String               @map("unit_id") @db.Uuid
+  baseWeightAdded           Decimal              @map("base_weight_added") @db.Decimal(10, 3)
+  effectiveBaseWeight       Decimal?             @map("effective_base_weight") @db.Decimal(10, 3)
+  isRevised                 Boolean              @default(false) @map("is_revised")
+  status                    ProductionStatus     @default(COMPLETED) @map("status")
+  productionDate            DateTime             @map("production_date") @db.Date
+  expiryDate                DateTime?            @map("expiry_date") @db.Date
+  completedAt               DateTime?            @map("completed_at") @db.Timestamptz(6)
+  notes                     String?              @db.Text
+  createdBy                 String               @map("created_by") @db.Uuid
+  createdAt                 DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
-  unit    Unit    @relation(fields: [unitId], references: [id], onDelete: Restrict)
-  user    User    @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  product   Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit      Unit                 @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  user      User                 @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  revisions ProductionRevision[]
 
   @@index([productionDate])
   @@index([batchNumber])
   @@index([status])
   @@index([productId, productionDate])
   @@map("production_entries")
+}
+
+model ProductionRevision {
+  id                 String          @id @default(uuid()) @db.Uuid
+  productionEntryId  String          @map("production_entry_id") @db.Uuid
+  revisionNumber     Int             @map("revision_number")
+  previousQuantity   Decimal         @map("previous_quantity") @db.Decimal(10, 3)
+  revisedQuantity    Decimal         @map("revised_quantity") @db.Decimal(10, 3)
+  quantityDelta      Decimal         @map("quantity_delta") @db.Decimal(10, 3)
+  previousBaseWeight Decimal         @map("previous_base_weight") @db.Decimal(10, 3)
+  revisedBaseWeight  Decimal         @map("revised_base_weight") @db.Decimal(10, 3)
+  baseWeightDelta    Decimal         @map("base_weight_delta") @db.Decimal(10, 3)
+  reason             String          @db.VarChar(255)
+  revisedBy          String          @map("revised_by") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations
+  productionEntry    ProductionEntry @relation(fields: [productionEntryId], references: [id], onDelete: Restrict)
+  user               User            @relation(fields: [revisedBy], references: [id], onDelete: Restrict)
+
+  @@index([productionEntryId, revisionNumber])
+  @@index([createdAt])
+  @@map("production_revisions")
 }
 
 // ==========================================

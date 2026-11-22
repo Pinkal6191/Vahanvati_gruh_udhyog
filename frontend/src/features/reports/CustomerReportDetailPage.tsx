@@ -192,6 +192,21 @@ export const CustomerReportDetailPage: React.FC = () => {
           badge={{ text: 'First Purchase', variant: 'neutral' }}
           icon={<Calendar size={18} />}
         />
+
+        <ReportKpiCard
+          title="Outstanding Due"
+          value={formatCurrency(summary.totalOutstanding || 0)}
+          subtitle={
+            (summary.totalOutstanding || 0) > 0
+              ? 'Pending collections across unpaid bills'
+              : 'All bills settled'
+          }
+          badge={{
+            text: (summary.totalOutstanding || 0) > 0 ? 'Active Due' : 'Settled',
+            variant: (summary.totalOutstanding || 0) > 0 ? 'warning' : 'success',
+          }}
+          icon={<Wallet size={18} />}
+        />
       </div>
 
       {/* Itemized Purchase History */}
@@ -232,24 +247,38 @@ export const CustomerReportDetailPage: React.FC = () => {
                     <span style={{ fontWeight: 700, fontSize: '15px', color: '#202124' }}>
                       {sale.billNumber}
                     </span>
-                    <Badge variant="success" size="sm">
-                      {sale.saleStatus}
+                    <Badge
+                      variant={
+                        sale.paymentStatus === 'PAID'
+                          ? 'success'
+                          : sale.paymentStatus === 'PARTIAL'
+                          ? 'warning'
+                          : 'danger'
+                      }
+                      size="sm"
+                    >
+                      {sale.paymentStatus || sale.saleStatus}
                     </Badge>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                     <span style={{ fontSize: '12px', color: '#6b7280' }}>
                       {formatDateTime(sale.createdAt)}
                     </span>
-                    <span
-                      style={{
-                        fontWeight: 700,
-                        fontSize: '15.5px',
-                        color: '#3f438f',
-                      }}
-                    >
-                      {formatCurrency(sale.finalTotalAmount)}
-                    </span>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700, fontSize: '15px', color: '#0f172a' }}>
+                        {formatCurrency(sale.finalTotalAmount)}
+                      </div>
+                      {Number(sale.finalTotalAmount) - Number(sale.paidAmount || 0) > 0 ? (
+                        <span style={{ fontSize: '11px', color: '#dc2626', fontWeight: 600 }}>
+                          Due: {formatCurrency(Number(sale.finalTotalAmount) - Number(sale.paidAmount || 0))}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 500 }}>
+                          Fully Paid
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

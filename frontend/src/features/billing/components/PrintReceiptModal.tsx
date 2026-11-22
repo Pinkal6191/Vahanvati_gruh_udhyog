@@ -400,6 +400,24 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
             <span>Paid Tender:</span>
             <span>₹{payload.totals.paid.toFixed(2)}</span>
           </div>
+          {payload.totals.outstanding && payload.totals.outstanding > 0 ? (
+            <>
+              <div className="receipt-row receipt-outstanding-row" style={{ color: '#b91c1c', fontWeight: 'bold' }}>
+                <span>બાકી રકમ (Balance Due):</span>
+                <span>₹{payload.totals.outstanding.toFixed(2)}</span>
+              </div>
+              {payload.totals.dueDate && (
+                <div className="receipt-row">
+                  <span>ચુકવણી તારીખ (Due Date):</span>
+                  <span>{new Date(payload.totals.dueDate).toLocaleDateString()}</span>
+                </div>
+              )}
+              <div className="receipt-row">
+                <span>Payment Status:</span>
+                <span style={{ fontWeight: 600 }}>{payload.totals.paymentStatus || 'CREDIT'}</span>
+              </div>
+            </>
+          ) : null}
           {payload.totals.change > 0 && (
             <div className="receipt-row">
               <span>Change:</span>

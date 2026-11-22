@@ -384,10 +384,21 @@ export const DashboardPage: React.FC = () => {
             <div className="payment-method-item">
               <div className="payment-method-header">
                 <span className="payment-dot other-dot" />
-                <span className="payment-name">Other / Credit</span>
+                <span className="payment-name">Other (Cheque/Bank)</span>
               </div>
               <span className="payment-amount">{formatCurrency(payments.OTHER || 0)}</span>
             </div>
+            {Boolean(payments.CREDIT_OUTSTANDING) && (
+              <div className="payment-method-item">
+                <div className="payment-method-header">
+                  <span className="payment-dot" style={{ backgroundColor: '#dc2626' }} />
+                  <span className="payment-name">Pay Later (Due)</span>
+                </div>
+                <span className="payment-amount" style={{ color: '#dc2626' }}>
+                  {formatCurrency(payments.CREDIT_OUTSTANDING || 0)}
+                </span>
+              </div>
+            )}
           </div>
         </Card>
       </div>
@@ -443,9 +454,23 @@ export const DashboardPage: React.FC = () => {
                       <strong>{formatCurrency(sale.finalTotalAmount)}</strong>
                     </td>
                     <td>
-                      <Badge variant="success" size="sm">
-                        {sale.saleStatus}
-                      </Badge>
+                      {sale.saleStatus === 'CANCELLED' ? (
+                        <Badge variant="danger" size="sm">
+                          CANCELLED
+                        </Badge>
+                      ) : sale.paymentStatus === 'UNPAID' ? (
+                        <Badge variant="danger" size="sm">
+                          UNPAID
+                        </Badge>
+                      ) : sale.paymentStatus === 'PARTIAL' ? (
+                        <Badge variant="warning" size="sm">
+                          PARTIAL
+                        </Badge>
+                      ) : (
+                        <Badge variant="success" size="sm">
+                          PAID
+                        </Badge>
+                      )}
                     </td>
                     <td className="recent-time">{formatDateTime(sale.createdAt)}</td>
                   </tr>

@@ -19,6 +19,8 @@ import {
   statutoryReturnsReportQuerySchema,
   statutoryGstSummaryQuerySchema,
   cashReportQuerySchema,
+  outstandingInvoicesQuerySchema,
+  collectionsReportQuerySchema,
 } from './reports.validation.js';
 
 const router = Router();
@@ -155,6 +157,23 @@ router.get(
   authorize(['ADMIN']),
   validate({ query: cashReportQuerySchema }),
   ReportsController.getCashSalesReport
+);
+
+// ============================================================
+// 8. OUTSTANDING & COLLECTIONS REPORTS (ADMIN, OUTLET)
+// ============================================================
+router.get(
+  '/outstanding/invoices',
+  authorize(['ADMIN', 'OUTLET']),
+  validate({ query: outstandingInvoicesQuerySchema }),
+  ReportsController.getOutstandingInvoicesReport
+);
+
+router.get(
+  '/collections',
+  authorize(['ADMIN', 'OUTLET']),
+  validate({ query: collectionsReportQuerySchema }),
+  ReportsController.getCollectionsReport
 );
 
 export default router;

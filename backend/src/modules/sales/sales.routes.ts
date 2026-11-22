@@ -3,7 +3,7 @@ import { SalesController } from './sales.controller.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { authenticate } from '../../middlewares/auth.middleware.js';
 import { authorize } from '../../middlewares/role.middleware.js';
-import { createSaleSchema, cancelSaleSchema, salesQuerySchema } from './sales.validation.js';
+import { createSaleSchema, cancelSaleSchema, salesQuerySchema, collectPaymentSchema } from './sales.validation.js';
 
 const router = Router();
 
@@ -57,6 +57,48 @@ router.post(
   authorize(['ADMIN']),
   validate({ body: cancelSaleSchema }),
   SalesController.cancelSale
+);
+
+// Outstanding customer balances & collection summary
+router.get(
+  '/outstanding/customers',
+  authorize(['ADMIN', 'OUTLET']),
+  SalesController.getCustomerOutstanding
+);
+
+router.get(
+  '/outstanding/customers/:customerId',
+  authorize(['ADMIN', 'OUTLET']),
+  SalesController.getCustomerOutstandingInvoices
+);
+
+// Collect payment on outstanding sale (creates payment & receipt, zero stock change)
+router.post(
+  '/:id/collect',
+  authorize(['ADMIN', 'OUTLET']),
+  validate({ body: collectPaymentSchema }),
+  SalesController.collectPayment
+);
+
+// Payment history for a sale
+router.get(
+  '/:id/payments',
+  authorize(['ADMIN', 'OUTLET']),
+  SalesController.getInvoicePayments
+);
+
+// Check sale status by idempotency key (safe resolution of pending submissions)
+router.get(
+  '/idempotency/:key',
+  authorize(['ADMIN', 'OUTLET']),
+  SalesController.checkIdempotency
+);
+
+// Discard idempotency key reservation (server-side race-safe cancellation)
+router.post(
+  '/idempotency/:key/discard',
+  authorize(['ADMIN', 'OUTLET']),
+  SalesController.discardIdempotency
 );
 
 // Fetch sale by UUID ID

@@ -47,6 +47,17 @@ export const cancelProductionSchema = z.object({
   reason: z.string().min(3, 'Cancellation reason must be at least 3 characters long'),
 });
 
+export const reviseProductionSchema = z.object({
+  revisedQuantity: z
+    .number({ required_error: 'Revised quantity is required' })
+    .positive('Revised quantity must be greater than zero'),
+  reason: z
+    .string({ required_error: 'Revision reason is required' })
+    .trim()
+    .min(3, 'Revision reason must be at least 3 characters long')
+    .max(255, 'Revision reason cannot exceed 255 characters'),
+});
+
 export const productionQuerySchema = z.object({
   productId: z.string().uuid().optional(),
   batchNumber: z.string().optional(),
@@ -61,4 +72,5 @@ export const productionQuerySchema = z.object({
 export type CreateProductionInput = z.infer<typeof createProductionSchema>;
 export type UpdateProductionInput = z.infer<typeof updateProductionSchema>;
 export type CancelProductionInput = z.infer<typeof cancelProductionSchema>;
+export type ReviseProductionInput = z.infer<typeof reviseProductionSchema>;
 export type ProductionQueryInput = z.infer<typeof productionQuerySchema>;

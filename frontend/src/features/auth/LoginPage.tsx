@@ -116,46 +116,48 @@ export const LoginPage: React.FC = () => {
         </Button>
       </form>
 
-      <div className="demo-accounts-card">
-        <span className="demo-accounts-title">Quick Demo Login (Click to Fill):</span>
-        <div className="demo-accounts-grid">
-          <button
-            type="button"
-            className="demo-btn"
-            onClick={() => handleDemoFill('admin', 'Admin@123')}
-          >
-            <ShieldCheck size={14} className="demo-icon admin-icon" />
-            <div className="demo-btn-text">
-              <strong>Admin</strong>
-              <span>Full Access</span>
-            </div>
-          </button>
+      {Boolean(import.meta.env?.DEV) && (
+        <div className="demo-accounts-card">
+          <span className="demo-accounts-title">Quick Demo Login (Local Dev Only):</span>
+          <div className="demo-accounts-grid">
+            <button
+              type="button"
+              className="demo-btn"
+              onClick={() => handleDemoFill('admin', 'Admin@123')}
+            >
+              <ShieldCheck size={14} className="demo-icon admin-icon" />
+              <div className="demo-btn-text">
+                <strong>Admin</strong>
+                <span>Full Access</span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            className="demo-btn"
-            onClick={() => handleDemoFill('outlet', 'Outlet@123')}
-          >
-            <Store size={14} className="demo-icon outlet-icon" />
-            <div className="demo-btn-text">
-              <strong>Outlet</strong>
-              <span>Billing & Returns</span>
-            </div>
-          </button>
+            <button
+              type="button"
+              className="demo-btn"
+              onClick={() => handleDemoFill('outlet', 'Outlet@123')}
+            >
+              <Store size={14} className="demo-icon outlet-icon" />
+              <div className="demo-btn-text">
+                <strong>Outlet</strong>
+                <span>Billing & Returns</span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            className="demo-btn"
-            onClick={() => handleDemoFill('production', 'Production@123')}
-          >
-            <ChefHat size={14} className="demo-icon prod-icon" />
-            <div className="demo-btn-text">
-              <strong>Production</strong>
-              <span>Batch Entries</span>
-            </div>
-          </button>
+            <button
+              type="button"
+              className="demo-btn"
+              onClick={() => handleDemoFill('production', 'Production@123')}
+            >
+              <ChefHat size={14} className="demo-icon prod-icon" />
+              <div className="demo-btn-text">
+                <strong>Production</strong>
+                <span>Batch Entries</span>
+              </div>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

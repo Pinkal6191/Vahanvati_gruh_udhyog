@@ -15,7 +15,8 @@
     "test:step15": "tsx tests/step15-reports.test.ts",
     "test:step16": "tsx tests/step16-website-cms.test.ts",
     "test:step17": "tsx tests/step17-e2e-audit.test.ts",
-    "test:step18": "tsx tests/step18-auth-refresh-exports.test.ts"
+    "test:step18": "tsx tests/step18-auth-refresh-exports.test.ts",
+    "test:enhancements": "tsx tests/bill-confirm-and-production-revision.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

@@ -37,12 +37,15 @@ export interface UseBillingCartReturn {
   discountAmount: number;
   paidAmount: number;
   paymentMode: PaymentMode | null;
+  paymentOption: 'FULL' | 'PARTIAL' | 'CREDIT';
+  dueDate: string | null;
   transactionRef: string;
   isSubmitting: boolean;
   isResolvingPrices: boolean;
   subtotal: number;
   grandTotal: number;
   changeAmount: number;
+  outstandingAmount: number;
   itemCount: number;
   hasMissingPriceItem: boolean;
   missingPriceItemsCount: number;
@@ -54,6 +57,8 @@ export interface UseBillingCartReturn {
   setDiscountAmount: (val: number) => void;
   setPaidAmount: (val: number) => void;
   setPaymentMode: (mode: PaymentMode | null) => void;
+  setPaymentOption: (opt: 'FULL' | 'PARTIAL' | 'CREDIT') => void;
+  setDueDate: (date: string | null) => void;
   setTransactionRef: (ref: string) => void;
   addToCart: (
     product: Product,
@@ -69,7 +74,7 @@ export interface UseBillingCartReturn {
   updateItemWeight: (id: string, grams: number) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   clearCart: () => void;
-  submitSale: () => Promise<SaleRecord>;
+  submitSale: (idempotencyKey?: string | null) => Promise<SaleRecord>;
 }
 
 export function useBillingCart(): UseBillingCartReturn {
@@ -80,6 +85,8 @@ export function useBillingCart(): UseBillingCartReturn {
   const [discountAmount, setDiscountAmountState] = useState<number>(0);
   const [paidAmount, setPaidAmountState] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<PaymentMode | null>(null);
+  const [paymentOption, setPaymentOption] = useState<'FULL' | 'PARTIAL' | 'CREDIT'>('FULL');
+  const [dueDate, setDueDate] = useState<string | null>(null);
   const [transactionRef, setTransactionRef] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const submittingLockRef = useRef<boolean>(false);
@@ -103,7 +110,13 @@ export function useBillingCart(): UseBillingCartReturn {
 
   const subtotal = serverSubtotal > 0 ? serverSubtotal : estimatedSubtotal;
   const grandTotal = Math.max(0, Math.round(subtotal - discountAmount));
-  const changeAmount = Math.max(0, paidAmount - grandTotal);
+  const changeAmount = paymentOption === 'FULL' ? Math.max(0, paidAmount - grandTotal) : 0;
+  const outstandingAmount =
+    paymentOption === 'CREDIT'
+      ? grandTotal
+      : paymentOption === 'PARTIAL'
+      ? Math.max(0, grandTotal - paidAmount)
+      : 0;
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
   // Sync cart prices with backend authoritative pricing engine
@@ -463,22 +476,20 @@ export function useBillingCart(): UseBillingCartReturn {
     setDiscountAmountState(0);
     setPaidAmountState(0);
     setPaymentMode(null);
+    setPaymentOption('FULL');
+    setDueDate(null);
     setTransactionRef('');
     setServerSubtotal(0);
   }, []);
 
   // Complete Bill Checkout with Duplicate Submission Guard
-  const submitSale = useCallback(async (): Promise<SaleRecord> => {
+  const submitSale = useCallback(async (idempotencyKey?: string | null): Promise<SaleRecord> => {
     if (submittingLockRef.current || isSubmitting) {
       throw new Error('Transaction is already being processed. Please wait...');
     }
 
     if (items.length === 0) {
       throw new Error('Cart is empty. Please select products before completing the bill.');
-    }
-
-    if (!paymentMode) {
-      throw new Error('Please select a payment mode before generating the bill.');
     }
 
     // Missing price validation: prevent checkout while unpriced
@@ -490,11 +501,57 @@ export function useBillingCart(): UseBillingCartReturn {
       );
     }
 
-    const tender = paidAmount > 0 ? paidAmount : grandTotal;
-    if (tender < grandTotal) {
-      throw new Error(
-        `Paid amount (₹${tender}) cannot be less than the bill total (₹${grandTotal})`
-      );
+    const WALK_IN_CUSTOMER_ID = '00000000-0000-0000-0000-000000000099';
+    let effectiveTender = 0;
+    let paymentEntries: Array<{ paymentMode: PaymentMode; amount: number; transactionReference?: string | null }> = [];
+
+    if (paymentOption === 'CREDIT') {
+      // 100% Credit / Pay Later
+      if (!customer || !customer.id || customer.id === WALK_IN_CUSTOMER_ID) {
+        throw new Error('Credit sales (Pay Later) require a registered customer. Please select a customer.');
+      }
+      effectiveTender = 0;
+      paymentEntries = [];
+    } else if (paymentOption === 'PARTIAL') {
+      // Partial Upfront Payment + Credit Balance
+      if (!customer || !customer.id || customer.id === WALK_IN_CUSTOMER_ID) {
+        throw new Error('Partial payments with outstanding credit require a registered customer. Please select a customer.');
+      }
+      if (!paymentMode) {
+        throw new Error('Please select a payment mode for the upfront partial payment.');
+      }
+      if (paidAmount <= 0) {
+        throw new Error('Please enter a valid upfront payment amount greater than ₹0.');
+      }
+      if (paidAmount >= grandTotal) {
+        throw new Error(`Upfront payment (₹${paidAmount}) is equal to or exceeds bill total (₹${grandTotal}). Please use Full Payment option.`);
+      }
+      effectiveTender = paidAmount;
+      paymentEntries = [
+        {
+          paymentMode,
+          amount: paidAmount,
+          transactionReference: transactionRef.trim() || null,
+        },
+      ];
+    } else {
+      // Full Payment (Cash, UPI, Card, Other)
+      if (!paymentMode) {
+        throw new Error('Please select a payment mode before generating the bill.');
+      }
+      effectiveTender = paidAmount > 0 ? paidAmount : grandTotal;
+      if (effectiveTender < grandTotal) {
+        throw new Error(
+          `Paid amount (₹${effectiveTender}) cannot be less than the bill total (₹${grandTotal}) for full payment.`
+        );
+      }
+      paymentEntries = [
+        {
+          paymentMode,
+          amount: grandTotal,
+          transactionReference: transactionRef.trim() || null,
+        },
+      ];
     }
 
     submittingLockRef.current = true;
@@ -512,14 +569,10 @@ export function useBillingCart(): UseBillingCartReturn {
           looseWeightInGrams: i.looseWeightInGrams || null,
         })),
         discountAmount,
-        payments: [
-          {
-            paymentMode,
-            amount: tender,
-            transactionReference: transactionRef.trim() || null,
-          },
-        ],
-        paidAmount: tender,
+        payments: paymentEntries,
+        paidAmount: effectiveTender,
+        dueDate: (paymentOption === 'CREDIT' || paymentOption === 'PARTIAL') ? dueDate : null,
+        idempotencyKey: idempotencyKey || null,
       };
 
       const completedSale = await BillingApi.createSale(payload);
@@ -538,6 +591,8 @@ export function useBillingCart(): UseBillingCartReturn {
     saleType,
     discountAmount,
     paymentMode,
+    paymentOption,
+    dueDate,
     transactionRef,
   ]);
 
@@ -549,12 +604,15 @@ export function useBillingCart(): UseBillingCartReturn {
     discountAmount,
     paidAmount,
     paymentMode,
+    paymentOption,
+    dueDate,
     transactionRef,
     isSubmitting,
     isResolvingPrices,
     subtotal,
     grandTotal,
     changeAmount,
+    outstandingAmount,
     itemCount,
     hasMissingPriceItem,
     missingPriceItemsCount,
@@ -564,6 +622,8 @@ export function useBillingCart(): UseBillingCartReturn {
     setDiscountAmount,
     setPaidAmount,
     setPaymentMode,
+    setPaymentOption,
+    setDueDate,
     setTransactionRef,
     addToCart,
     updateItemQuantity,

@@ -84,6 +84,22 @@ export const BillDetailsDrawer: React.FC<BillDetailsDrawerProps> = ({
             <Badge variant={isCancelled ? 'danger' : 'success'} size="md">
               {current.saleStatus}
             </Badge>
+            <Badge
+              variant={
+                current.paymentStatus === 'PAID'
+                  ? 'success'
+                  : current.paymentStatus === 'PARTIAL'
+                  ? 'warning'
+                  : 'danger'
+              }
+              size="md"
+            >
+              {current.paymentStatus === 'PAID'
+                ? 'PAID'
+                : current.paymentStatus === 'PARTIAL'
+                ? 'PARTIALLY PAID'
+                : 'UNPAID (PAY LATER)'}
+            </Badge>
             <span className="pos-bill-date">
               <Calendar size={14} />
               {formatDateTime(current.createdAt)}
@@ -95,13 +111,32 @@ export const BillDetailsDrawer: React.FC<BillDetailsDrawerProps> = ({
           </div>
         </div>
 
-        {/* Cancellation Notice */}
+        {/* Cancellation Notice & Refund Liability */}
         {isCancelled && (
           <div className="pos-cancellation-alert">
             <XCircle size={18} className="text-danger" />
-            <div>
+            <div style={{ width: '100%' }}>
               <strong>Bill Cancelled on {formatDateTime(current.cancelledAt || '')}</strong>
               <p>Reason: {current.cancellationReason || 'No reason provided'}</p>
+              {Number(current.paidAmount) > 0 && (
+                <div style={{
+                  marginTop: '8px',
+                  padding: '8px 12px',
+                  backgroundColor: '#fff',
+                  borderRadius: '6px',
+                  border: '1px solid #f87171',
+                  color: '#991b1b',
+                  fontSize: '12px'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '13px' }}>
+                    <span>Refund Liability (Refund Due):</span>
+                    <span>{formatCurrency(current.paidAmount)}</span>
+                  </div>
+                  <div style={{ marginTop: '4px', fontSize: '11px', color: '#7f1d1d' }}>
+                    Status: <strong>UNRESOLVED LIABILITY</strong> — Customer paid {formatCurrency(current.paidAmount)} prior to cancellation. Refund disbursement not yet settled.
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -221,8 +256,35 @@ export const BillDetailsDrawer: React.FC<BillDetailsDrawerProps> = ({
             </div>
             <div className="pos-fin-row">
               <span>Paid Amount:</span>
-              <span>{formatCurrency(current.paidAmount)}</span>
+              <span style={{ fontWeight: 600 }}>{formatCurrency(current.paidAmount)}</span>
             </div>
+            {isCancelled ? (
+              <>
+                <div className="pos-fin-row" style={{ color: '#059669', fontWeight: 600 }}>
+                  <span>Outstanding Collectible:</span>
+                  <span>₹0.00 (Cancelled)</span>
+                </div>
+                {Number(current.paidAmount) > 0 && (
+                  <div className="pos-fin-row" style={{ color: '#dc2626', fontWeight: 700, backgroundColor: '#fef2f2', padding: '4px 8px', borderRadius: '4px' }}>
+                    <span>Remaining Refund Due:</span>
+                    <span>{formatCurrency(current.paidAmount)}</span>
+                  </div>
+                )}
+              </>
+            ) : (
+              Number(current.finalTotalAmount) - Number(current.paidAmount) > 0 && (
+                <div className="pos-fin-row" style={{ color: '#dc2626', fontWeight: 600 }}>
+                  <span>Balance Due:</span>
+                  <span>{formatCurrency(Number(current.finalTotalAmount) - Number(current.paidAmount))}</span>
+                </div>
+              )
+            )}
+            {current.dueDate && (
+              <div className="pos-fin-row" style={{ color: '#b45309', fontSize: '12px' }}>
+                <span>Payment Due Date:</span>
+                <span>{current.dueDate}</span>
+              </div>
+            )}
             {Number(current.changeReturned) > 0 && (
               <div className="pos-fin-row">
                 <span>Change Returned:</span>
@@ -232,20 +294,56 @@ export const BillDetailsDrawer: React.FC<BillDetailsDrawerProps> = ({
           </div>
         </div>
 
-        {/* Payments Table */}
+        {/* Payments History Table */}
         <div className="pos-drawer-section">
-          <h4 className="pos-section-title">Payment Breakdown</h4>
-          <div className="pos-payments-list">
-            {current.payments?.map((pm) => (
-              <div key={pm.id} className="pos-payment-item">
-                <span className="pos-payment-mode">{pm.paymentMode}</span>
-                {pm.transactionReference && (
-                  <span className="pos-payment-ref">Ref: {pm.transactionReference}</span>
-                )}
-                <strong className="pos-payment-amt">{formatCurrency(pm.amount)}</strong>
-              </div>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <h4 className="pos-section-title" style={{ margin: 0 }}>Payment History</h4>
+            {current.payments && current.payments.length > 0 && (
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#16a34a' }}>
+                {current.payments.length} collection{current.payments.length > 1 ? 's' : ''} ({formatCurrency(current.paidAmount)})
+              </span>
+            )}
           </div>
+
+          {current.payments && current.payments.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {current.payments.map((pm, idx) => (
+                <div
+                  key={pm.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 12px',
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontWeight: 600, fontSize: '13px', color: '#1e293b' }}>
+                        {pm.receiptNumber || `Payment #${idx + 1}`}
+                      </span>
+                      <Badge variant="neutral" size="sm">{pm.paymentMode}</Badge>
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {pm.createdAt && <span>{formatDateTime(pm.createdAt)}</span>}
+                      {pm.transactionReference && <span>Ref: <strong>{pm.transactionReference}</strong></span>}
+                      {pm.notes && <span>• {pm.notes}</span>}
+                    </div>
+                  </div>
+                  <strong style={{ color: '#16a34a', fontSize: '14px', fontVariantNumeric: 'tabular-nums' }}>
+                    +{formatCurrency(pm.amount)}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ padding: '12px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', fontSize: '13px', color: '#991b1b' }}>
+              No payments collected yet (100% Credit / Pay Later). Outstanding Balance: {formatCurrency(Number(current.finalTotalAmount) - Number(current.paidAmount))}
+            </div>
+          )}
         </div>
       </div>
     </Drawer>

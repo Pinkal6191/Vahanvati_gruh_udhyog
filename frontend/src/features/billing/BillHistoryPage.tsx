@@ -231,27 +231,75 @@ export const BillHistoryPage: React.FC = () => {
     {
       key: 'paymentMode',
       header: 'Payment',
-      width: '100px',
+      width: '120px',
       align: 'center',
-      cell: (row) => (
-        <span className="pos-payment-mode-pill">
-          {row.payments?.[0]?.paymentMode || 'CASH'}
-        </span>
-      ),
+      cell: (row) => {
+        if (row.paymentStatus === 'UNPAID' || Number(row.paidAmount) === 0) {
+          return (
+            <Badge variant="danger" size="sm">
+              PAY LATER
+            </Badge>
+          );
+        }
+        if (row.paymentStatus === 'PARTIAL') {
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+              <Badge variant="warning" size="sm">
+                PARTIAL
+              </Badge>
+              <span style={{ fontSize: '11px', color: 'var(--color-gray-600, #4b5563)' }}>
+                {formatCurrency(row.paidAmount)}
+              </span>
+            </div>
+          );
+        }
+        return (
+          <span className="pos-payment-mode-pill">
+            {row.payments?.[0]?.paymentMode || 'PAID'}
+          </span>
+        );
+      },
     },
     {
       key: 'saleStatus',
       header: 'Status',
-      width: '110px',
+      width: '120px',
       align: 'center',
-      cell: (row) => (
-        <Badge
-          variant={row.saleStatus === 'COMPLETED' ? 'success' : 'danger'}
-          size="sm"
-        >
-          {row.saleStatus}
-        </Badge>
-      ),
+      cell: (row) => {
+        if (row.saleStatus === 'CANCELLED') {
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+              <Badge variant="danger" size="sm">
+                CANCELLED
+              </Badge>
+              {Number(row.paidAmount) > 0 && (
+                <span style={{ fontSize: '10px', color: '#b91c1c', fontWeight: 600 }}>
+                  Refund Due: {formatCurrency(row.paidAmount)}
+                </span>
+              )}
+            </div>
+          );
+        }
+        if (row.paymentStatus === 'UNPAID' || Number(row.paidAmount) === 0) {
+          return (
+            <Badge variant="danger" size="sm">
+              UNPAID
+            </Badge>
+          );
+        }
+        if (row.paymentStatus === 'PARTIAL') {
+          return (
+            <Badge variant="warning" size="sm">
+              PARTIAL
+            </Badge>
+          );
+        }
+        return (
+          <Badge variant="success" size="sm">
+            PAID
+          </Badge>
+        );
+      },
     },
     {
       key: 'actions',

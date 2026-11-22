@@ -32,7 +32,10 @@ export interface CartSummaryPaneProps {
   grandTotal: number;
   paidAmount: number;
   changeAmount: number;
+  outstandingAmount?: number;
   paymentMode: PaymentMode | null;
+  paymentOption?: 'FULL' | 'PARTIAL' | 'CREDIT';
+  dueDate?: string | null;
   transactionRef: string;
   isSubmitting: boolean;
   isResolvingPrices: boolean;
@@ -45,6 +48,8 @@ export interface CartSummaryPaneProps {
   onSetDiscountAmount: (val: number) => void;
   onSetPaidAmount: (val: number) => void;
   onSetPaymentMode: (mode: PaymentMode) => void;
+  onSetPaymentOption?: (opt: 'FULL' | 'PARTIAL' | 'CREDIT') => void;
+  onSetDueDate?: (date: string | null) => void;
   onSetTransactionRef: (ref: string) => void;
   onSubmitSale: () => void;
 }
@@ -59,7 +64,10 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
   grandTotal,
   paidAmount,
   changeAmount,
+  outstandingAmount = 0,
   paymentMode,
+  paymentOption = 'FULL',
+  dueDate,
   transactionRef,
   isSubmitting,
   isResolvingPrices,
@@ -72,6 +80,8 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
   onSetDiscountAmount,
   onSetPaidAmount,
   onSetPaymentMode,
+  onSetPaymentOption,
+  onSetDueDate,
   onSetTransactionRef,
   onSubmitSale,
 }) => {
@@ -320,7 +330,88 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
           </div>
         </div>
 
+        {/* Payment Term Selector (Full, Partial, Credit) */}
+        <div className="pos-payment-term-block" style={{ marginBottom: '12px' }}>
+          <label className="pos-payment-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Payment Term *</span>
+            {outstandingAmount > 0 && (
+              <span style={{ color: '#dc2626', fontSize: '12px', fontWeight: 600 }}>
+                Due: {formatCurrency(outstandingAmount)}
+              </span>
+            )}
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', marginTop: '4px' }}>
+            <button
+              type="button"
+              className={`pos-preset-btn ${paymentOption === 'FULL' ? 'active' : ''}`}
+              style={{
+                backgroundColor: paymentOption === 'FULL' ? '#eff6ff' : '#fff',
+                borderColor: paymentOption === 'FULL' ? '#2563eb' : '#d1d5db',
+                color: paymentOption === 'FULL' ? '#1d4ed8' : '#374151',
+                fontWeight: 600,
+                padding: '8px 4px',
+                fontSize: '12px',
+              }}
+              onClick={() => onSetPaymentOption && onSetPaymentOption('FULL')}
+            >
+              Full Paid
+            </button>
+            <button
+              type="button"
+              className={`pos-preset-btn ${paymentOption === 'PARTIAL' ? 'active' : ''}`}
+              style={{
+                backgroundColor: paymentOption === 'PARTIAL' ? '#fffbeb' : '#fff',
+                borderColor: paymentOption === 'PARTIAL' ? '#f59e0b' : '#d1d5db',
+                color: paymentOption === 'PARTIAL' ? '#b45309' : '#374151',
+                fontWeight: 600,
+                padding: '8px 4px',
+                fontSize: '12px',
+              }}
+              onClick={() => onSetPaymentOption && onSetPaymentOption('PARTIAL')}
+            >
+              Partial Pay
+            </button>
+            <button
+              type="button"
+              className={`pos-preset-btn ${paymentOption === 'CREDIT' ? 'active' : ''}`}
+              style={{
+                backgroundColor: paymentOption === 'CREDIT' ? '#fef2f2' : '#fff',
+                borderColor: paymentOption === 'CREDIT' ? '#ef4444' : '#d1d5db',
+                color: paymentOption === 'CREDIT' ? '#b91c1c' : '#374151',
+                fontWeight: 600,
+                padding: '8px 4px',
+                fontSize: '12px',
+              }}
+              onClick={() => onSetPaymentOption && onSetPaymentOption('CREDIT')}
+            >
+              Credit (Pay Later)
+            </button>
+          </div>
+        </div>
+
+        {/* Due Date & Customer Warning for Credit / Partial */}
+        {(paymentOption === 'CREDIT' || paymentOption === 'PARTIAL') && (
+          <div style={{ marginBottom: '12px', backgroundColor: '#fef3c7', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', border: '1px solid #fde68a' }}>
+            {(!customer || customer.id === '00000000-0000-0000-0000-000000000099') && (
+              <div style={{ color: '#b45309', fontWeight: 600, marginBottom: '6px' }}>
+                ⚠️ Registered customer required for outstanding credit. Please select a customer above.
+              </div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: '#92400e', fontWeight: 500 }}>Payment Due Date:</span>
+              <input
+                type="date"
+                className="form-input"
+                style={{ padding: '4px 8px', fontSize: '12px', height: 'auto' }}
+                value={dueDate || ''}
+                onChange={(e) => onSetDueDate && onSetDueDate(e.target.value || null)}
+              />
+            </div>
+          </div>
+        )}
+
         {/* 4. PAYMENT METHOD TOGGLE & TENDER */}
+        {paymentOption !== 'CREDIT' && (
         <div className="pos-payment-block">
           <label className="pos-payment-label">Payment Mode *</label>
           <div className="pos-payment-methods-grid">
@@ -381,53 +472,57 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
           {paymentMode === 'CASH' ? (
             <div className="pos-cash-tender-box">
               <div className="pos-tender-input-row">
-                <span className="pos-tender-label">Amount Tendered:</span>
+                <span className="pos-tender-label">
+                  {paymentOption === 'PARTIAL' ? 'Upfront Cash Tender:' : 'Amount Tendered:'}
+                </span>
                 <div className="pos-tender-input-wrap">
                   <span className="pos-currency-prefix">₹</span>
                   <input
                     type="number"
                     className="pos-tender-input"
-                    placeholder={String(grandTotal)}
+                    placeholder={paymentOption === 'PARTIAL' ? '0' : String(grandTotal)}
                     value={paidAmount || ''}
                     onChange={(e) => onSetPaidAmount(Number(e.target.value))}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') e.preventDefault();
                     }}
-                    min={grandTotal}
+                    min={paymentOption === 'PARTIAL' ? 1 : grandTotal}
                   />
                 </div>
               </div>
 
-              <div className="pos-quick-tender-presets">
-                <button
-                  type="button"
-                  className="pos-preset-btn"
-                  onClick={() => handleQuickTender(0)}
-                >
-                  Exact (₹{grandTotal})
-                </button>
-                <button
-                  type="button"
-                  className="pos-preset-btn"
-                  onClick={() => handleQuickTender(50)}
-                >
-                  +₹50
-                </button>
-                <button
-                  type="button"
-                  className="pos-preset-btn"
-                  onClick={() => handleQuickTender(100)}
-                >
-                  +₹100
-                </button>
-                <button
-                  type="button"
-                  className="pos-preset-btn"
-                  onClick={() => handleQuickTender(500)}
-                >
-                  +₹500
-                </button>
-              </div>
+              {paymentOption === 'FULL' && (
+                <div className="pos-quick-tender-presets">
+                  <button
+                    type="button"
+                    className="pos-preset-btn"
+                    onClick={() => handleQuickTender(0)}
+                  >
+                    Exact (₹{grandTotal})
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-preset-btn"
+                    onClick={() => handleQuickTender(50)}
+                  >
+                    +₹50
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-preset-btn"
+                    onClick={() => handleQuickTender(100)}
+                  >
+                    +₹100
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-preset-btn"
+                    onClick={() => handleQuickTender(500)}
+                  >
+                    +₹500
+                  </button>
+                </div>
+              )}
 
               {changeAmount > 0 && (
                 <div className="pos-change-row">
@@ -438,6 +533,20 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
             </div>
           ) : paymentMode ? (
             <div className="pos-non-cash-row">
+              {paymentOption === 'PARTIAL' && (
+                <div style={{ marginBottom: '8px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                    Upfront Partial Tender (₹):
+                  </label>
+                  <input
+                    type="number"
+                    className="form-input"
+                    placeholder="Enter upfront amount"
+                    value={paidAmount || ''}
+                    onChange={(e) => onSetPaidAmount(Number(e.target.value))}
+                  />
+                </div>
+              )}
               <input
                 type="text"
                 className="form-input pos-ref-input"
@@ -451,6 +560,7 @@ export const CartSummaryPane: React.FC<CartSummaryPaneProps> = ({
             </div>
           ) : null}
         </div>
+        )}
 
         {/* 5. COMPLETE BILL ACTION BUTTON */}
         {hasUnpricedItems && (

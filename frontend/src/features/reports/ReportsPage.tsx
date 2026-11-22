@@ -324,6 +324,24 @@ export const ReportsPage: React.FC = () => {
               icon={<Receipt size={18} />}
               isLoading={isLoading}
             />
+
+            <ReportKpiCard
+              title="Customer Outstanding Dues"
+              value={formatCurrency(summary?.receivables?.totalOutstanding || 0)}
+              subtitle={
+                (summary?.receivables?.totalOutstanding || 0) > 0
+                  ? `${summary?.receivables?.pendingInvoicesCount || 0} unpaid/partial bills • Click to manage`
+                  : 'All customer credit settled'
+              }
+              badge={
+                (summary?.receivables?.totalOutstanding || 0) > 0
+                  ? { text: 'Receivables', variant: 'warning' }
+                  : { text: 'Settled', variant: 'success' }
+              }
+              icon={<Wallet size={18} />}
+              isLoading={isLoading}
+              onClick={() => navigate('/customers/outstanding')}
+            />
           </div>
 
           {/* Charts & Breakdown Row */}

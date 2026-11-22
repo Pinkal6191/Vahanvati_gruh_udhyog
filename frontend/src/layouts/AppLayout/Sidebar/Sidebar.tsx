@@ -36,6 +36,8 @@ const getNavIcon = (path: string) => {
       return <RotateCcw size={18} />;
     case '/customers':
       return <Users size={18} />;
+    case '/customers/outstanding':
+      return <Receipt size={18} />;
     case '/inventory':
       return <Package size={18} />;
     case '/inventory/movements':

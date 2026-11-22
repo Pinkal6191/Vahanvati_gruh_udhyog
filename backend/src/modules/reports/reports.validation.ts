@@ -184,3 +184,30 @@ export const cashReportQuerySchema = z.object({
 });
 
 export type CashReportQuery = z.infer<typeof cashReportQuerySchema>;
+
+// ==========================================
+// Outstanding & Collections Report Query Schemas
+// ==========================================
+export const outstandingInvoicesQuerySchema = z.object({
+  customerId: z.preprocess(emptyToUndefined, z.string().uuid('Valid customer ID required').optional()).optional(),
+  agingBucket: z.preprocess(emptyToUndefined, z.enum(['CURRENT', 'OVERDUE_30', 'OVERDUE_60', 'OVERDUE_90_PLUS', 'ALL']).default('ALL')),
+  saleType: z.preprocess(emptyToUndefined, z.nativeEnum(SaleType).optional()).optional(),
+  startDate: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD').optional()).optional(),
+  endDate: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD').optional()).optional(),
+  page: z.coerce.number().min(1).default(1),
+  limit: z.coerce.number().min(1).max(200).default(50),
+  format: formatSchema,
+});
+
+export const collectionsReportQuerySchema = z.object({
+  startDate: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD').optional()).optional(),
+  endDate: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD').optional()).optional(),
+  paymentMode: z.preprocess(emptyToUndefined, z.nativeEnum(PaymentMode).optional()).optional(),
+  customerId: z.preprocess(emptyToUndefined, z.string().uuid('Valid customer ID required').optional()).optional(),
+  page: z.coerce.number().min(1).default(1),
+  limit: z.coerce.number().min(1).max(200).default(50),
+  format: formatSchema,
+});
+
+export type OutstandingInvoicesQuery = z.infer<typeof outstandingInvoicesQuerySchema>;
+export type CollectionsReportQuery = z.infer<typeof collectionsReportQuerySchema>;

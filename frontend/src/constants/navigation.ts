@@ -34,6 +34,11 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
         path: '/customers',
         roles: ['ADMIN', 'OUTLET'],
       },
+      {
+        title: 'Customer Outstanding',
+        path: '/customers/outstanding',
+        roles: ['ADMIN', 'OUTLET'],
+      },
     ],
   },
   {

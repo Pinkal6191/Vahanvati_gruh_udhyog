@@ -5,7 +5,7 @@ import { SaleType } from '../../types/auth.types';
 export type { SaleType };
 export type PaymentMode = 'CASH' | 'UPI' | 'CARD' | 'OTHER';
 export type SaleStatus = 'COMPLETED' | 'CANCELLED';
-export type PaymentStatus = 'COMPLETED' | 'REFUNDED';
+export type PaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID' | 'COMPLETED' | 'REFUNDED';
 
 export interface CreateSaleItemPayload {
   productId: string;
@@ -29,6 +29,8 @@ export interface CreateSalePayload {
   discountAmount?: number;
   payments: SalePaymentPayload[];
   paidAmount: number;
+  dueDate?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface ResolveCartPayload {
@@ -81,6 +83,7 @@ export interface SaleLineItem {
 export interface SalePaymentRecord {
   id: string;
   saleId: string;
+  receiptNumber?: string | null;
   paymentMode: PaymentMode;
   amount: number;
   transactionReference?: string | null;
@@ -103,6 +106,7 @@ export interface SaleRecord {
   paidAmount: number;
   changeReturned: number;
   paymentStatus: PaymentStatus;
+  dueDate?: string | null;
   saleStatus: SaleStatus;
   cancelledAt?: string | null;
   cancellationReason?: string | null;
@@ -179,6 +183,9 @@ export interface ThermalPrintPayload {
     total: number;
     paid: number;
     change: number;
+    outstanding?: number;
+    paymentStatus?: string;
+    dueDate?: string | null;
   };
   payments: Array<{
     mode: PaymentMode;
@@ -242,6 +249,139 @@ export const BillingApi = {
   // 7. Cancel Sale (Admin only)
   cancelSale: async (saleId: string, reason: string): Promise<SaleRecord> => {
     const response = await apiClient.post<SaleRecord>(`/sales/${saleId}/cancel`, { reason });
+    return response.data;
+  },
+
+  // 8. Check Sale by Idempotency Key (Safe Recovery & Discovery)
+  checkIdempotency: async (
+    key: string
+  ): Promise<{ status?: string; inFlight?: boolean; exists: boolean; sale: SaleRecord | null }> => {
+    const response = await apiClient.get<{
+      status?: string;
+      inFlight?: boolean;
+      exists: boolean;
+      sale: SaleRecord | null;
+    }>(`/sales/idempotency/${encodeURIComponent(key)}`);
+    return response.data;
+  },
+
+  // 9. Discard Idempotency Key Reservation (Server-Side Race-Safe Discard)
+  discardIdempotency: async (
+    key: string,
+    payloadHash?: string
+  ): Promise<{ success: boolean; code: string; message: string; sale?: SaleRecord }> => {
+    const response = await apiClient.post<{
+      success: boolean;
+      code: string;
+      message: string;
+      sale?: SaleRecord;
+    }>(`/sales/idempotency/${encodeURIComponent(key)}/discard`, { payloadHash });
+    return response.data;
+  },
+
+  // 10. Collect Payment on Outstanding Sale (Zero Stock Change)
+  collectPayment: async (
+    saleId: string,
+    payload: {
+      amount: number;
+      paymentMode: PaymentMode;
+      transactionReference?: string | null;
+      notes?: string | null;
+      idempotencyKey?: string | null;
+    }
+  ): Promise<{
+    success: boolean;
+    isIdempotentReplay: boolean;
+    payment: any;
+    sale: any;
+    receiptNumber: string;
+  }> => {
+    const response = await apiClient.post<any>(`/sales/${saleId}/collect`, payload);
+    return response.data;
+  },
+
+  // 11. Customer Outstanding Receivables Summary
+  getCustomerOutstanding: async (query?: {
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    customers: Array<{
+      customerId: string;
+      customerName: string;
+      customerMobile: string | null;
+      customerType: string;
+      city: string | null;
+      invoicesCount: number;
+      totalBilled: number;
+      totalPaid: number;
+      totalOutstanding: number;
+      oldestInvoiceDate: string | null;
+      oldestDueDate: string | null;
+      agingDays: number;
+    }>;
+    totalCount: number;
+    totalReceivable: number;
+    page: number;
+    limit: number;
+  }> => {
+    const params = new URLSearchParams();
+    if (query?.search) params.append('search', query.search);
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    const qs = params.toString();
+    const endpoint = qs ? `/customers/outstanding?${qs}` : '/customers/outstanding';
+    const response = await apiClient.get<any>(endpoint);
+    return response.data;
+  },
+
+  // 12. Customer Outstanding Invoices
+  getCustomerOutstandingInvoices: async (
+    customerId: string
+  ): Promise<
+    Array<{
+      id: string;
+      billNumber: string;
+      saleType: string;
+      createdAt: string;
+      dueDate: string | null;
+      finalTotalAmount: number;
+      paidAmount: number;
+      remainingBalance: number;
+      paymentStatus: string;
+      agingDays: number;
+      payments: any[];
+    }>
+  > => {
+    const response = await apiClient.get<any>(`/customers/${customerId}/outstanding-invoices`);
+    return response.data;
+  },
+
+  // 13. Invoice Payment History
+  getInvoicePayments: async (
+    saleId: string
+  ): Promise<{
+    saleId: string;
+    billNumber: string;
+    customerName: string;
+    customerMobile: string | null;
+    finalTotalAmount: number;
+    paidAmount: number;
+    remainingBalance: number;
+    paymentStatus: string;
+    saleStatus: string;
+    payments: Array<{
+      id: string;
+      receiptNumber: string;
+      paymentMode: string;
+      amount: number;
+      transactionReference: string | null;
+      notes: string | null;
+      createdAt: string;
+      collectedBy: string;
+    }>;
+  }> => {
+    const response = await apiClient.get<any>(`/sales/${saleId}/payments`);
     return response.data;
   },
 };
