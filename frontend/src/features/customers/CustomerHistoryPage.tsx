@@ -173,10 +173,12 @@ export const CustomerHistoryPage: React.FC = () => {
             <Receipt size={22} className="invoices-color" />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Completed Invoices</span>
+            <div className="kpi-header-row">
+              <span className="kpi-label">Completed Invoices</span>
+              <Badge variant="success" size="sm">Bills</Badge>
+            </div>
             <div className="kpi-value-row">
               <span className="kpi-value">{summary.billCount}</span>
-              <Badge variant="success" size="sm">Bills</Badge>
             </div>
             <span className="kpi-subtext">Total visits / purchases</span>
           </div>

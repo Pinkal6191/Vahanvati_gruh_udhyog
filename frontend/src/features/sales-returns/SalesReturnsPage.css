@@ -90,14 +90,12 @@
 }
 
 .returns-kpis .kpi-value {
-  font-size: 1.25rem;
+  font-size: clamp(1.15rem, 1.3vw, 1.35rem);
   font-weight: 700;
   color: var(--color-text-primary);
   line-height: 1.25;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 .returns-kpis .kpi-subtext {

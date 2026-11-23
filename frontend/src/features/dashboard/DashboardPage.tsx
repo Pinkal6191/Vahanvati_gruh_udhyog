@@ -134,7 +134,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Today's Sales</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{formatCurrency(sales.totalSales)}</span>
+              <span className="kpi-value" title={formatCurrency(sales.totalSales)}>
+                {formatCurrency(sales.totalSales)}
+              </span>
             </div>
             <span className="kpi-subtext">Avg Bill: {formatCurrency(sales.averageBillValue)}</span>
           </div>
@@ -148,7 +150,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Today's Bills</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{sales.billCount}</span>
+              <span className="kpi-value" title={String(sales.billCount)}>
+                {sales.billCount}
+              </span>
               <Badge variant="success" size="sm">Completed</Badge>
             </div>
             <span className="kpi-subtext">Total invoices processed</span>
@@ -163,12 +167,19 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Today's Returns</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{formatCurrency(returns.totalReturnsAmount)}</span>
-              {returns.returnsCount > 0 && (
-                <Badge variant="warning" size="sm">{returns.returnsCount} Bills</Badge>
-              )}
+              <span className="kpi-value" title={formatCurrency(returns.totalReturnsAmount)}>
+                {formatCurrency(returns.totalReturnsAmount)}
+              </span>
             </div>
-            <span className="kpi-subtext">{returns.returnsCount} return transactions</span>
+            {returns.returnsCount > 0 ? (
+              <div style={{ marginTop: '2px' }}>
+                <Badge variant="warning" size="sm">
+                  {returns.returnsCount} {returns.returnsCount === 1 ? 'Bill' : 'Bills'} Returned
+                </Badge>
+              </div>
+            ) : (
+              <span className="kpi-subtext">0 return transactions</span>
+            )}
           </div>
         </Card>
 
@@ -180,7 +191,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Today's Production</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{formatGramsToKg(production.totalProductionWeight)}</span>
+              <span className="kpi-value" title={formatGramsToKg(production.totalProductionWeight)}>
+                {formatGramsToKg(production.totalProductionWeight)}
+              </span>
             </div>
             <span className="kpi-subtext">{production.productionEntriesCount} batch runs completed</span>
           </div>
@@ -194,7 +207,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Net Sales</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{formatCurrency(summary.netSales)}</span>
+              <span className="kpi-value" title={formatCurrency(summary.netSales)}>
+                {formatCurrency(summary.netSales)}
+              </span>
             </div>
             <span className="kpi-subtext" title="Net turnover = Gross Sales minus Returns">
               Net turnover (Sales − Returns)
@@ -210,7 +225,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Current Stock</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{inventory.totalItems}</span>
+              <span className="kpi-value" title={String(inventory.totalItems)}>
+                {inventory.totalItems}
+              </span>
               <Badge variant="neutral" size="sm">Products</Badge>
             </div>
             <span className="kpi-subtext">{inventory.inStockCount} active items in stock</span>
@@ -225,7 +242,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Low Stock Items</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{inventory.lowStockCount}</span>
+              <span className="kpi-value" title={String(inventory.lowStockCount)}>
+                {inventory.lowStockCount}
+              </span>
               {inventory.lowStockCount > 0 ? (
                 <Badge variant="warning" size="sm">Action Needed</Badge>
               ) : (
@@ -244,7 +263,9 @@ export const DashboardPage: React.FC = () => {
           <div className="kpi-content">
             <span className="kpi-label">Out of Stock Items</span>
             <div className="kpi-value-row">
-              <span className="kpi-value">{inventory.outOfStockCount}</span>
+              <span className="kpi-value" title={String(inventory.outOfStockCount)}>
+                {inventory.outOfStockCount}
+              </span>
               {inventory.outOfStockCount > 0 ? (
                 <Badge variant="danger" size="sm">Depleted</Badge>
               ) : (

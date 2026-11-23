@@ -42,6 +42,7 @@
   align-items: flex-start;
   gap: var(--spacing-3);
   padding: var(--spacing-4);
+  min-width: 0;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -91,6 +92,14 @@
   min-width: 0;
 }
 
+.kpi-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  width: 100%;
+}
+
 .kpi-label {
   font-size: var(--font-size-xs);
   font-weight: var(--font-semibold);
@@ -100,6 +109,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
 }
 
 .kpi-value-row {
@@ -108,13 +119,16 @@
   justify-content: space-between;
   gap: var(--spacing-2);
   margin-top: 2px;
+  width: 100%;
 }
 
 .kpi-value {
-  font-size: var(--font-size-xl);
+  font-size: clamp(1.2rem, 1.4vw, 1.5rem);
   font-weight: var(--font-bold);
   color: var(--color-gray-900);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
 }
 
 .kpi-subtext {
@@ -190,6 +204,8 @@
   font-size: var(--font-size-sm);
   font-weight: var(--font-bold);
   color: var(--color-gray-900);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Payment Breakdown */
@@ -232,9 +248,11 @@
 }
 
 .payment-amount {
-  font-size: var(--font-size-lg);
+  font-size: clamp(1rem, 1.2vw, 1.25rem);
   font-weight: var(--font-bold);
   color: var(--color-gray-900);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Recent Sales Table */
@@ -256,12 +274,14 @@
   color: var(--color-gray-500);
   text-transform: uppercase;
   border-bottom: 1px solid var(--color-gray-200);
+  white-space: nowrap;
 }
 
 .recent-sales-table td {
   padding: var(--spacing-3);
   border-bottom: 1px solid var(--color-gray-100);
   color: var(--color-gray-700);
+  white-space: nowrap;
 }
 
 .recent-bill-number {

@@ -42,11 +42,13 @@
 }
 
 .outstanding-kpi-value {
-  font-size: 26px;
+  font-size: clamp(20px, 2vw, 26px);
   font-weight: 700;
   letter-spacing: -0.02em;
   margin-top: 6px;
   line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .outstanding-kpi-value.danger {

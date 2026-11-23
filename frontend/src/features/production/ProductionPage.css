@@ -15,7 +15,7 @@
   gap: var(--space-4);
 }
 
-.kpi-card {
+.production-kpis .kpi-card {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -25,17 +25,16 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   min-width: 0;
-  overflow: hidden;
   box-sizing: border-box;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.kpi-card:hover {
+.production-kpis .kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
 
-.kpi-icon-wrapper {
+.production-kpis .kpi-icon-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -45,40 +44,39 @@
   flex-shrink: 0;
 }
 
-.kpi-icon-wrapper.primary {
+.production-kpis .kpi-icon-wrapper.primary {
   background-color: rgba(180, 83, 9, 0.12);
   color: var(--color-primary);
 }
 
-.kpi-icon-wrapper.success {
+.production-kpis .kpi-icon-wrapper.success {
   background-color: rgba(16, 185, 129, 0.12);
   color: var(--color-success);
 }
 
-.kpi-icon-wrapper.warning {
+.production-kpis .kpi-icon-wrapper.warning {
   background-color: rgba(245, 158, 11, 0.12);
   color: var(--color-warning);
 }
 
-.kpi-icon-wrapper.neutral {
+.production-kpis .kpi-icon-wrapper.neutral {
   background-color: rgba(107, 114, 128, 0.12);
   color: var(--color-text-secondary);
 }
 
-.kpi-icon-wrapper.error {
+.production-kpis .kpi-icon-wrapper.error {
   background-color: rgba(239, 68, 68, 0.12);
   color: var(--color-error);
 }
 
-.kpi-details {
+.production-kpis .kpi-details {
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
-  overflow: hidden;
 }
 
-.kpi-label {
+.production-kpis .kpi-label {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-secondary);
@@ -89,18 +87,16 @@
   text-overflow: ellipsis;
 }
 
-.kpi-value {
-  font-size: var(--font-size-2xl);
+.production-kpis .kpi-value {
+  font-size: clamp(1.25rem, 1.4vw, 1.6rem);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
   line-height: 1.2;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
-.kpi-subtext {
+.production-kpis .kpi-subtext {
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
   margin-top: 2px;
