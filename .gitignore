@@ -6,6 +6,7 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+*.tar.gz
 
 # Environment and secrets
 .env
