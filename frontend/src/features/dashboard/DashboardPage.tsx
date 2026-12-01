@@ -50,7 +50,7 @@ export const DashboardPage: React.FC = () => {
     } catch (err: any) {
       setError(
         err?.message ||
-          'Failed to load dashboard data. Please make sure the local backend server is running on http://localhost:4000.'
+          'Failed to load dashboard data. Please check your network connection or refresh the page.'
       );
     } finally {
       setIsLoading(false);
