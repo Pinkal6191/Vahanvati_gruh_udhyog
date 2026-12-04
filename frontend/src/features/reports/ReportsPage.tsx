@@ -306,7 +306,11 @@ export const ReportsPage: React.FC = () => {
                     )
                   : '₹0.00'
               }
-              subtitle="Liquid payment receipts"
+              subtitle={
+                (summary?.refundBreakdown?.totalCashUpiRefunds || 0) > 0
+                  ? `Net after ${formatCurrency(summary?.refundBreakdown?.totalCashUpiRefunds || 0)} refunds`
+                  : 'Liquid payment receipts'
+              }
               icon={<Wallet size={18} />}
               isLoading={isLoading}
             />
@@ -349,6 +353,8 @@ export const ReportsPage: React.FC = () => {
             {/* Payment Mode Distribution */}
             <PaymentBreakdownBar
               breakdown={summary?.paymentSummary || {}}
+              grossBreakdown={summary?.grossPaymentSummary}
+              refundBreakdown={summary?.refundBreakdown}
               title="Payment Breakdown (Authoritative Receipts)"
             />
 

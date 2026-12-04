@@ -341,6 +341,8 @@ export const SalesReportPage: React.FC = () => {
           <div className="report-two-col">
             <PaymentBreakdownBar
               breakdown={salesData?.paymentBreakdown || {}}
+              grossBreakdown={salesData?.grossPaymentBreakdown}
+              refundBreakdown={salesData?.refundBreakdown}
               title="Tender Payment Breakdown"
             />
 

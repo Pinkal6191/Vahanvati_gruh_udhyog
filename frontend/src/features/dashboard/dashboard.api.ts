@@ -30,6 +30,14 @@ export interface BusinessSummaryData {
     OTHER?: number;
     [key: string]: number | undefined;
   };
+  grossPaymentSummary?: Record<string, number>;
+  refundBreakdown?: {
+    CASH: number;
+    UPI: number;
+    STORE_CREDIT: number;
+    totalCashUpiRefunds: number;
+    totalRefunds: number;
+  };
   topProducts: Array<{
     productId: string;
     productName: string;
@@ -64,7 +72,7 @@ export const DashboardApi = {
     // 1. OUTLET ROLE: Fetch permitted sales, returns, and stock reports
     if (userRole === 'OUTLET') {
       const [salesRes, returnsRes, stockRes, topProductsRes] = await Promise.allSettled([
-        apiClient.get<{ summary: any; paymentBreakdown: any }>(`/reports/sales?period=${period}`),
+        apiClient.get<{ summary: any; paymentBreakdown: any; grossPaymentBreakdown?: any; refundBreakdown?: any }>(`/reports/sales?period=${period}`),
         apiClient.get<{ summary: any }>(`/reports/returns?period=${period}`),
         apiClient.get<any>('/reports/stock'),
         apiClient.get<{ data: any[] }>(`/reports/sales/products?period=${period}&limit=5`),
@@ -101,6 +109,8 @@ export const DashboardApi = {
           outOfStockCount: Number(stockData?.summary?.outOfStockCount || 0),
         },
         paymentSummary: salesData?.paymentBreakdown || {},
+        grossPaymentSummary: salesData?.grossPaymentBreakdown,
+        refundBreakdown: salesData?.refundBreakdown,
         topProducts: (topProductsData?.data || []).map((p: any) => ({
           productId: p.productId,
           productName: p.productName,

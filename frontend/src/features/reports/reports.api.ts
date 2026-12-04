@@ -37,6 +37,14 @@ export interface BusinessSummaryQuery extends BaseReportQuery {
   saleType?: SaleType;
 }
 
+export interface RefundPaymentBreakdown {
+  CASH: number;
+  UPI: number;
+  STORE_CREDIT: number;
+  totalCashUpiRefunds: number;
+  totalRefunds: number;
+}
+
 export interface BusinessSummaryResponse {
   period: string;
   scope?: {
@@ -67,6 +75,8 @@ export interface BusinessSummaryResponse {
     outOfStockCount: number;
   };
   paymentSummary: Record<string, number>;
+  grossPaymentSummary?: Record<string, number>;
+  refundBreakdown?: RefundPaymentBreakdown;
   receivables?: {
     totalOutstanding: number;
     pendingInvoicesCount: number;
@@ -100,6 +110,8 @@ export interface SalesReportData {
   };
   salesByType?: Record<SaleType, { totalSalesAmount: number; completedBillsCount: number }>;
   paymentBreakdown: Record<string, number>;
+  grossPaymentBreakdown?: Record<string, number>;
+  refundBreakdown?: RefundPaymentBreakdown;
   timeSeries: Array<{
     periodKey: string;
     billsCount: number;

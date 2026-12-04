@@ -340,12 +340,14 @@ async function runStep9ReportingTests() {
     passedTests++;
     console.log('  ✅ Date range boundaries confirmed');
 
-    console.log('▶ [7/47] Sales Report: Payment breakdown matches Payment records...');
-    console.assert(data1.data.paymentBreakdown.CASH >= 200, 'CASH must be >= 200');
+    console.log('▶ [7/47] Sales Report: Payment breakdown reflects net receipts after Cash/UPI refunds...');
+    console.assert(data1.data.paymentBreakdown.CASH >= 100, 'Net CASH must be >= 100 (200 sale - 100 CASH refund)');
+    console.assert(data1.data.grossPaymentBreakdown.CASH >= 200, 'Gross CASH must be >= 200');
+    console.assert(data1.data.refundBreakdown.CASH >= 100, 'Refund CASH must be >= 100');
     console.assert(data1.data.paymentBreakdown.UPI >= 200, 'UPI must be >= 200');
     console.assert(data1.data.paymentBreakdown.CARD >= 100, 'CARD must be >= 100');
     passedTests++;
-    console.log(`  ✅ Payment breakdown verified: CASH=${data1.data.paymentBreakdown.CASH}, UPI=${data1.data.paymentBreakdown.UPI}, CARD=${data1.data.paymentBreakdown.CARD}`);
+    console.log(`  ✅ Net payment breakdown verified: CASH=${data1.data.paymentBreakdown.CASH} (Gross=${data1.data.grossPaymentBreakdown.CASH}, Refund=${data1.data.refundBreakdown.CASH}), UPI=${data1.data.paymentBreakdown.UPI}, CARD=${data1.data.paymentBreakdown.CARD}`);
 
     console.log('▶ [8/47] Sales Report: Daily grouping yields structured time series...');
     const res8 = await fetch(`${baseUrl}/reports/sales?groupBy=DAY`, {
@@ -654,11 +656,13 @@ async function runStep9ReportingTests() {
     passedTests++;
     console.log(`  ✅ Top product: ${data33.data.topProducts[0].productName} (₹${data33.data.topProducts[0].revenue})`);
 
-    console.log('▶ [40/47] Business Summary: Payment summary matches mode totals...');
-    console.assert(data33.data.paymentSummary.CASH >= 200, 'CASH payments >= 200');
+    console.log('▶ [40/47] Business Summary: Payment summary reflects net mode totals after Cash/UPI refunds...');
+    console.assert(data33.data.paymentSummary.CASH >= 100, 'Net CASH payments >= 100 (200 sale - 100 CASH refund)');
+    console.assert(data33.data.grossPaymentSummary.CASH >= 200, 'Gross CASH payments >= 200');
+    console.assert(data33.data.refundBreakdown.CASH >= 100, 'CASH refund >= 100');
     console.assert(data33.data.paymentSummary.UPI >= 200, 'UPI payments >= 200');
     passedTests++;
-    console.log('  ✅ Payment mode summary verified');
+    console.log('  ✅ Net payment mode summary verified');
 
     console.log('▶ [41/47] Business Summary: Net Sales formula verified (Completed Sales - Completed Returns)...');
     const calculatedNet = Math.round((data33.data.sales.totalSales - data33.data.returns.totalReturnsAmount) * 100) / 100;

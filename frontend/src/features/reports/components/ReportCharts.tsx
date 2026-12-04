@@ -116,6 +116,14 @@ export const TimeSeriesBarChart: React.FC<TimeSeriesBarChartProps> = ({
 // 2. Multi-Segment Payment Breakdown Distribution Bar
 export interface PaymentBreakdownBarProps {
   breakdown: Record<string, number>;
+  grossBreakdown?: Record<string, number>;
+  refundBreakdown?: {
+    CASH?: number;
+    UPI?: number;
+    STORE_CREDIT?: number;
+    totalCashUpiRefunds?: number;
+    totalRefunds?: number;
+  };
   title?: string;
   formatVal?: (v: number) => string;
 }
@@ -125,19 +133,29 @@ const PAYMENT_COLORS: Record<string, { bg: string; text: string; label: string }
   UPI: { bg: '#3F438F', text: '#ffffff', label: 'UPI' },
   CARD: { bg: '#C47A00', text: '#ffffff', label: 'Card' },
   OTHER: { bg: '#6B7280', text: '#ffffff', label: 'Other' },
+  CREDIT_OUTSTANDING: { bg: '#dc2626', text: '#ffffff', label: 'Pay Later (Due)' },
   STORE_CREDIT: { bg: '#8A3038', text: '#ffffff', label: 'Store Credit' },
   CREDIT_NOTE: { bg: '#8A3038', text: '#ffffff', label: 'Credit Note' },
 };
 
 export const PaymentBreakdownBar: React.FC<PaymentBreakdownBarProps> = ({
   breakdown,
+  grossBreakdown,
+  refundBreakdown,
   title = 'Payment Mode Distribution',
   formatVal = formatCurrency,
 }) => {
-  const entries = Object.entries(breakdown || {}).filter(([_, amount]) => amount > 0);
-  const total = entries.reduce((acc, [_, amt]) => acc + amt, 0);
+  const entries = Object.entries(breakdown || {}).filter(([mode, amount]) => {
+    const grossAmt = grossBreakdown?.[mode] || 0;
+    const refundAmt = mode === 'CASH' ? (refundBreakdown?.CASH || 0) : mode === 'UPI' ? (refundBreakdown?.UPI || 0) : 0;
+    return amount !== 0 || grossAmt !== 0 || refundAmt > 0;
+  });
+  const positiveEntries = entries.filter(([_, amount]) => amount > 0);
+  const positiveTotal = positiveEntries.reduce((acc, [_, amt]) => acc + amt, 0);
+  const totalCashUpiRefunds = Number(refundBreakdown?.totalCashUpiRefunds || 0);
+  const storeCreditRefunds = Number(refundBreakdown?.STORE_CREDIT || 0);
 
-  if (total === 0) {
+  if (entries.length === 0) {
     return (
       <div className="report-payment-card">
         {title && <h4 className="report-chart-title">{title}</h4>}
@@ -154,35 +172,50 @@ export const PaymentBreakdownBar: React.FC<PaymentBreakdownBarProps> = ({
   return (
     <div className="report-payment-card">
       {title && <h4 className="report-chart-title">{title}</h4>}
+      {totalCashUpiRefunds > 0 && (
+        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '-4px', marginBottom: '10px' }}>
+          Net receipts after deducting <strong>{formatVal(totalCashUpiRefunds)}</strong> Cash/UPI return refunds
+          {storeCreditRefunds > 0 ? ` (Store Credit ${formatVal(storeCreditRefunds)} excluded)` : ''}
+        </div>
+      )}
 
-      {/* Segmented Bar */}
-      <div className="report-segmented-bar" role="progressbar" aria-valuenow={100}>
-        {entries.map(([mode, amt]) => {
-          const percent = ((amt / total) * 100).toFixed(1);
-          const config = PAYMENT_COLORS[mode] || {
-            bg: '#6B7280',
-            text: '#ffffff',
-            label: mode,
-          };
+      {/* Segmented Bar (positive net slices only) */}
+      {positiveTotal > 0 && (
+        <div className="report-segmented-bar" role="progressbar" aria-valuenow={100}>
+          {positiveEntries.map(([mode, amt]) => {
+            const percent = ((amt / positiveTotal) * 100).toFixed(1);
+            const config = PAYMENT_COLORS[mode] || {
+              bg: '#6B7280',
+              text: '#ffffff',
+              label: mode,
+            };
 
-          return (
-            <div
-              key={mode}
-              className="report-segment-slice"
-              style={{
-                width: `${percent}%`,
-                backgroundColor: config.bg,
-              }}
-              title={`${config.label}: ${formatVal(amt)} (${percent}%)`}
-            />
-          );
-        })}
-      </div>
+            return (
+              <div
+                key={mode}
+                className="report-segment-slice"
+                style={{
+                  width: `${percent}%`,
+                  backgroundColor: config.bg,
+                }}
+                title={`${config.label}: ${formatVal(amt)} (${percent}%)`}
+              />
+            );
+          })}
+        </div>
+      )}
 
       {/* Legend & Amounts */}
       <div className="report-payment-legend">
         {entries.map(([mode, amt]) => {
-          const percent = ((amt / total) * 100).toFixed(1);
+          const percent = amt > 0 && positiveTotal > 0 ? ((amt / positiveTotal) * 100).toFixed(1) : '0.0';
+          const refundAmt =
+            mode === 'CASH'
+              ? Number(refundBreakdown?.CASH || 0)
+              : mode === 'UPI'
+              ? Number(refundBreakdown?.UPI || 0)
+              : 0;
+          const grossAmt = grossBreakdown?.[mode] ?? amt + refundAmt;
           const config = PAYMENT_COLORS[mode] || {
             bg: '#6B7280',
             text: '#ffffff',
@@ -193,8 +226,20 @@ export const PaymentBreakdownBar: React.FC<PaymentBreakdownBarProps> = ({
             <div key={mode} className="report-legend-item">
               <span className="report-legend-dot" style={{ backgroundColor: config.bg }} />
               <span className="report-legend-label">{config.label}</span>
-              <span className="report-legend-val">{formatVal(amt)}</span>
-              <span className="report-legend-pct">({percent}%)</span>
+              <span
+                className="report-legend-val"
+                style={amt < 0 ? { color: '#dc2626' } : undefined}
+              >
+                {formatVal(amt)}
+              </span>
+              {amt > 0 && positiveTotal > 0 && (
+                <span className="report-legend-pct">({percent}%)</span>
+              )}
+              {refundAmt > 0 && (
+                <span className="report-legend-pct" title={`Gross ${formatVal(grossAmt)} minus Refund ${formatVal(refundAmt)}`}>
+                  [Gross {formatVal(grossAmt)} − Refund {formatVal(refundAmt)}]
+                </span>
+              )}
             </div>
           );
         })}

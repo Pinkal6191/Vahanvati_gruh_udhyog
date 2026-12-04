@@ -33,6 +33,56 @@ import { AuthenticatedUser } from '../../middlewares/auth.middleware.js';
 
 export class ReportsService {
   /**
+   * Computes net payment receipts by deducting CASH and UPI return refunds from
+   * gross POS collections. STORE_CREDIT refunds do not reduce liquid cash/UPI tender.
+   */
+  private static applyReturnRefundsToBreakdown(
+    grossBreakdown: Record<string, number>,
+    returns: Array<{ totalReturnAmount: any; refundPaymentMode: RefundPaymentMode }>
+  ) {
+    const gross: Record<string, number> = {};
+    for (const [k, v] of Object.entries(grossBreakdown)) {
+      gross[k] = round2(Number(v || 0));
+    }
+
+    const refundBreakdown = {
+      CASH: 0,
+      UPI: 0,
+      STORE_CREDIT: 0,
+      totalCashUpiRefunds: 0,
+      totalRefunds: 0,
+    };
+
+    for (const ret of returns) {
+      const amt = Number(ret.totalReturnAmount || 0);
+      if (ret.refundPaymentMode === RefundPaymentMode.CASH) {
+        refundBreakdown.CASH = round2(refundBreakdown.CASH + amt);
+      } else if (ret.refundPaymentMode === RefundPaymentMode.UPI) {
+        refundBreakdown.UPI = round2(refundBreakdown.UPI + amt);
+      } else if (ret.refundPaymentMode === RefundPaymentMode.STORE_CREDIT) {
+        refundBreakdown.STORE_CREDIT = round2(refundBreakdown.STORE_CREDIT + amt);
+      }
+    }
+
+    refundBreakdown.totalCashUpiRefunds = round2(refundBreakdown.CASH + refundBreakdown.UPI);
+    refundBreakdown.totalRefunds = round2(
+      refundBreakdown.totalCashUpiRefunds + refundBreakdown.STORE_CREDIT
+    );
+
+    const netBreakdown: Record<string, number> = {
+      ...gross,
+      CASH: round2((gross.CASH || 0) - refundBreakdown.CASH),
+      UPI: round2((gross.UPI || 0) - refundBreakdown.UPI),
+    };
+
+    return {
+      netBreakdown,
+      grossBreakdown: gross,
+      refundBreakdown,
+    };
+  }
+
+  /**
    * 1. Comprehensive Sales Report
    */
   static async getSalesReport(query: SalesReportQuery, user?: AuthenticatedUser) {
@@ -134,8 +184,8 @@ export class ReportsService {
       cancelledSales.reduce((acc, s) => acc + Number(s.finalTotalAmount), 0)
     );
 
-    // Payment mode breakdown
-    const paymentBreakdown: Record<string, number> = {
+    // Payment mode breakdown (gross receipts minus completed Cash/UPI refunds)
+    const grossPaymentBreakdown: Record<string, number> = {
       CASH: 0,
       UPI: 0,
       CARD: 0,
@@ -145,9 +195,44 @@ export class ReportsService {
     for (const sale of completedSales) {
       for (const p of sale.payments) {
         const mode = p.paymentMode;
-        paymentBreakdown[mode] = round2((paymentBreakdown[mode] || 0) + Number(p.amount));
+        grossPaymentBreakdown[mode] = round2((grossPaymentBreakdown[mode] || 0) + Number(p.amount));
       }
     }
+
+    const returnWhere: any = {
+      status: ReturnStatus.COMPLETED,
+      ...(effectiveSaleType
+        ? { saleTypeSnapshot: effectiveSaleType }
+        : { saleTypeSnapshot: { in: effectiveSaleTypes } }),
+    };
+    if (start || end) {
+      returnWhere.createdAt = {};
+      if (start) returnWhere.createdAt.gte = start;
+      if (end) returnWhere.createdAt.lte = end;
+    }
+    if (customerId) returnWhere.customerId = customerId;
+
+    let completedReturnsForPayment: Array<{ totalReturnAmount: any; refundPaymentMode: RefundPaymentMode }> = [];
+    if (!paymentMode || paymentMode === PaymentMode.CASH || paymentMode === PaymentMode.UPI) {
+      if (paymentMode === PaymentMode.CASH) {
+        returnWhere.refundPaymentMode = RefundPaymentMode.CASH;
+      } else if (paymentMode === PaymentMode.UPI) {
+        returnWhere.refundPaymentMode = RefundPaymentMode.UPI;
+      }
+      completedReturnsForPayment = await prisma.salesReturn.findMany({
+        where: returnWhere,
+        select: {
+          totalReturnAmount: true,
+          refundPaymentMode: true,
+        },
+      });
+    }
+
+    const {
+      netBreakdown: paymentBreakdown,
+      grossBreakdown: resolvedGrossPaymentBreakdown,
+      refundBreakdown,
+    } = ReportsService.applyReturnRefundsToBreakdown(grossPaymentBreakdown, completedReturnsForPayment);
 
     // Time-series bucketing
     const timeSeriesMap = new Map<
@@ -189,6 +274,8 @@ export class ReportsService {
       },
       salesByType,
       paymentBreakdown,
+      grossPaymentBreakdown: resolvedGrossPaymentBreakdown,
+      refundBreakdown,
       timeSeries,
     };
   }
@@ -1152,7 +1239,7 @@ export class ReportsService {
           ? { saleTypeSnapshot: effectiveSaleType }
           : { saleTypeSnapshot: { in: effectiveSaleTypes } }),
       },
-      select: { totalReturnAmount: true },
+      select: { totalReturnAmount: true, refundPaymentMode: true },
     });
 
     const totalReturnsAmount = round2(
@@ -1208,8 +1295,8 @@ export class ReportsService {
       }
     }
 
-    // 5. Payment mode breakdown & Credit Outstanding
-    const paymentSummary: Record<string, number> = {
+    // 5. Payment mode breakdown & Credit Outstanding (Net of Cash/UPI return refunds)
+    const grossPaymentSummary: Record<string, number> = {
       CASH: 0,
       UPI: 0,
       CARD: 0,
@@ -1218,17 +1305,23 @@ export class ReportsService {
     };
     for (const s of sales) {
       for (const p of s.payments) {
-        paymentSummary[p.paymentMode] = round2(
-          (paymentSummary[p.paymentMode] || 0) + Number(p.amount)
+        grossPaymentSummary[p.paymentMode] = round2(
+          (grossPaymentSummary[p.paymentMode] || 0) + Number(p.amount)
         );
       }
       const balance = Number(s.finalTotalAmount) - Number(s.paidAmount);
       if (balance > 0) {
-        paymentSummary.CREDIT_OUTSTANDING = round2(
-          paymentSummary.CREDIT_OUTSTANDING + balance
+        grossPaymentSummary.CREDIT_OUTSTANDING = round2(
+          grossPaymentSummary.CREDIT_OUTSTANDING + balance
         );
       }
     }
+
+    const {
+      netBreakdown: paymentSummary,
+      grossBreakdown: resolvedGrossPaymentSummary,
+      refundBreakdown,
+    } = ReportsService.applyReturnRefundsToBreakdown(grossPaymentSummary, returns);
 
     // 6. Top products by sales revenue
     const productSalesMap = new Map<
@@ -1308,6 +1401,8 @@ export class ReportsService {
         outOfStockCount,
       },
       paymentSummary,
+      grossPaymentSummary: resolvedGrossPaymentSummary,
+      refundBreakdown,
       receivables: {
         totalOutstanding: totalOutstandingReceivables,
         pendingInvoicesCount: outstandingAgg._count.id,

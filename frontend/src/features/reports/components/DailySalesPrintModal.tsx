@@ -62,7 +62,7 @@ export const DailySalesPrintModal: React.FC<DailySalesPrintModalProps> = ({
 
   if (!isOpen || !salesData) return null;
 
-  const { summary, salesByType, paymentBreakdown, timeSeries } = salesData;
+  const { summary, salesByType, paymentBreakdown, refundBreakdown, timeSeries } = salesData;
 
   const renderContent = () => (
     <div className={`daily-thermal-content ${paperWidth === '58mm' ? 'thermal-58mm' : 'thermal-80mm'}`}>
@@ -152,6 +152,14 @@ export const DailySalesPrintModal: React.FC<DailySalesPrintModalProps> = ({
                 <strong>{formatCurrency(amt)}</strong>
               </div>
             ))}
+            {(refundBreakdown?.totalCashUpiRefunds || 0) > 0 && (
+              <div className="daily-data-row daily-text-muted">
+                <span>Less Cash/UPI Refunds:</span>
+                <span>
+                  -{formatCurrency(refundBreakdown!.totalCashUpiRefunds)} (Cash {formatCurrency(refundBreakdown!.CASH)} / UPI {formatCurrency(refundBreakdown!.UPI)})
+                </span>
+              </div>
+            )}
           </div>
         </>
       )}

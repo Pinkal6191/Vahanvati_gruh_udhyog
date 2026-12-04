@@ -86,6 +86,7 @@ export const DashboardPage: React.FC = () => {
   const production = summary.production || { totalProductionWeight: 0, productionEntriesCount: 0 };
   const inventory = summary.inventory || { totalItems: 0, inStockCount: 0, lowStockCount: 0, outOfStockCount: 0 };
   const payments = summary.paymentSummary || {};
+  const refundBreakdown = summary.refundBreakdown;
   const topProducts = summary.topProducts || [];
 
   const dashboardTitle =
@@ -374,24 +375,36 @@ export const DashboardPage: React.FC = () => {
         {/* Payment Summary */}
         <Card
           title="Payment Mode Breakdown"
-          subtitle="Reconciliation across payment methods"
+          subtitle={
+            (refundBreakdown?.totalCashUpiRefunds || 0) > 0
+              ? `Net receipts after ${formatCurrency(refundBreakdown?.totalCashUpiRefunds || 0)} Cash/UPI refunds`
+              : 'Reconciliation across payment methods'
+          }
           className="analytics-card"
         >
           <div className="payment-summary-grid">
             <div className="payment-method-item">
               <div className="payment-method-header">
                 <span className="payment-dot cash-dot" />
-                <span className="payment-name">Cash</span>
+                <span className="payment-name">
+                  Cash{(refundBreakdown?.CASH || 0) > 0 ? ` (-${formatCurrency(refundBreakdown?.CASH || 0)} ref)` : ''}
+                </span>
               </div>
-              <span className="payment-amount">{formatCurrency(payments.CASH || 0)}</span>
+              <span className="payment-amount" style={(payments.CASH || 0) < 0 ? { color: '#dc2626' } : undefined}>
+                {formatCurrency(payments.CASH || 0)}
+              </span>
             </div>
 
             <div className="payment-method-item">
               <div className="payment-method-header">
                 <span className="payment-dot upi-dot" />
-                <span className="payment-name">UPI / QR</span>
+                <span className="payment-name">
+                  UPI / QR{(refundBreakdown?.UPI || 0) > 0 ? ` (-${formatCurrency(refundBreakdown?.UPI || 0)} ref)` : ''}
+                </span>
               </div>
-              <span className="payment-amount">{formatCurrency(payments.UPI || 0)}</span>
+              <span className="payment-amount" style={(payments.UPI || 0) < 0 ? { color: '#dc2626' } : undefined}>
+                {formatCurrency(payments.UPI || 0)}
+              </span>
             </div>
 
             <div className="payment-method-item">

@@ -147,12 +147,22 @@ export async function exportSalesReportToExcel(data: any, query: any): Promise<B
   ws.addRow([]);
 
   // Payment Breakdown
-  ws.addRow(['PAYMENT MODE', 'AMOUNT (₹)']);
+  const hasSalesCashUpiRefunds = Number(data?.refundBreakdown?.totalCashUpiRefunds || 0) > 0;
+  ws.addRow([
+    hasSalesCashUpiRefunds ? 'PAYMENT MODE (NET OF CASH/UPI REFUNDS)' : 'PAYMENT MODE',
+    'AMOUNT (₹)',
+  ]);
   styleHeaderRow(ws.lastRow!);
   if (data.paymentBreakdown) {
     for (const [mode, amt] of Object.entries(data.paymentBreakdown)) {
       ws.addRow([mode, Number(amt)]);
     }
+  }
+  if (hasSalesCashUpiRefunds) {
+    ws.addRow([
+      `Cash/UPI Refunds Deducted (Cash ₹${Number(data.refundBreakdown.CASH || 0).toFixed(2)}, UPI ₹${Number(data.refundBreakdown.UPI || 0).toFixed(2)})`,
+      -Number(data.refundBreakdown.totalCashUpiRefunds || 0),
+    ]);
   }
   ws.addRow([]);
 
@@ -732,7 +742,11 @@ export async function exportBusinessSummaryToExcel(data: any, query: any): Promi
   ws.addRow([]);
 
   // Section 3: Payment Breakdown
-  ws.addRow(['PAYMENT CHANNEL', 'TOTAL (₹)']);
+  const hasSummaryCashUpiRefunds = Number(data?.refundBreakdown?.totalCashUpiRefunds || 0) > 0;
+  ws.addRow([
+    hasSummaryCashUpiRefunds ? 'PAYMENT CHANNEL (NET OF CASH/UPI REFUNDS)' : 'PAYMENT CHANNEL',
+    'TOTAL (₹)',
+  ]);
   styleHeaderRow(ws.lastRow!);
 
   const pb = data?.paymentSummary || data?.paymentModes || data?.paymentBreakdown || {};
@@ -749,6 +763,13 @@ export async function exportBusinessSummaryToExcel(data: any, query: any): Promi
 
   const payTotalRow = ws.addRow(['TOTAL', totalPay]);
   styleTotalRow(payTotalRow);
+
+  if (hasSummaryCashUpiRefunds) {
+    ws.addRow([
+      `Note: Cash Refunds ₹${Number(data.refundBreakdown.CASH || 0).toFixed(2)}, UPI Refunds ₹${Number(data.refundBreakdown.UPI || 0).toFixed(2)} deducted above`,
+      '',
+    ]);
+  }
 
   autoFitColumns(ws);
   return Buffer.from(await wb.xlsx.writeBuffer());

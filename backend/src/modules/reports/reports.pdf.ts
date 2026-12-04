@@ -835,10 +835,15 @@ export async function exportBusinessSummaryToPdf(data: any, query: any): Promise
   }
 
   // 3. Payment Breakdown Table
-  builder.drawSectionTitle('Payment Breakdown (Authoritative Receipts)');
+  const hasCashUpiRefunds = Number(data?.refundBreakdown?.totalCashUpiRefunds || 0) > 0;
+  builder.drawSectionTitle(
+    hasCashUpiRefunds
+      ? 'Payment Breakdown (Net Receipts After Cash/UPI Refunds)'
+      : 'Payment Breakdown (Authoritative Receipts)'
+  );
   const payColumns: ColumnDef[] = [
     { header: 'Channel / Payment Mode', width: 260, align: 'left' },
-    { header: 'Total Collected (Rs.)', width: 263.28, align: 'right' },
+    { header: hasCashUpiRefunds ? 'Net Collected (Rs.)' : 'Total Collected (Rs.)', width: 263.28, align: 'right' },
   ];
 
   const payRows: any[][] = [];
@@ -852,7 +857,17 @@ export async function exportBusinessSummaryToPdf(data: any, query: any): Promise
   for (const mode of orderedKeys) {
     const amt = Number(pb[mode] || 0);
     totalPay += amt;
-    payRows.push([mode, formatCurrencyVal(amt)]);
+    const refundAmt =
+      mode === 'CASH'
+        ? Number(data?.refundBreakdown?.CASH || 0)
+        : mode === 'UPI'
+        ? Number(data?.refundBreakdown?.UPI || 0)
+        : 0;
+    const label =
+      refundAmt > 0
+        ? `${mode} (Gross ${formatCurrencyVal(amt + refundAmt)} - Refund ${formatCurrencyVal(refundAmt)})`
+        : mode;
+    payRows.push([label, formatCurrencyVal(amt)]);
   }
 
   if (payRows.length === 0) {
