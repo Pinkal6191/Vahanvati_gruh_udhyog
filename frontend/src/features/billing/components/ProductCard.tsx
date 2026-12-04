@@ -98,6 +98,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       ? (product.nriPrice ?? 0)
       : (product.retailPrice ?? product.indianPrice ?? 0);
 
+  const isLooseAllowed = product.isLooseWeightAllowed ?? true;
+  // For Masala products, keep all weight presets (50g, 100g, 200g, 500g, 1kg) strictly
+  // proportional to the active per-kg rate so 100g never drifts from stale pack rows.
+  const useLooseProportionalForMasala = isMasala && isLooseAllowed && looseRate > 0;
+
   // Packs matching selected weight: find all matching packs, prioritizing any pack with an active, effective price for the active saleType
   const matchingPacks = packs.filter((p) => Number(p.weightInBaseUnits) === selectedWeightGrams);
   const matchingPackWithPrice = matchingPacks.find(
@@ -106,19 +111,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const matchingPack = matchingPackWithPrice || matchingPacks[0] || null;
 
   // Pack price record resolved according to SaleType and effective date
-  const packPriceRecord = matchingPack
+  const packPriceRecord = !useLooseProportionalForMasala && matchingPack
     ? resolveApplicablePackPrice((product as any).prices, matchingPack.id, saleType)
     : null;
 
   // Calculated rate for current selected weight
   const packRate = packPriceRecord ? Number(packPriceRecord.rate) : null;
-  const isPackPriced = packRate !== null && packRate > 0;
-  const isLooseAllowed = product.isLooseWeightAllowed ?? true;
+  const isPackPriced = !useLooseProportionalForMasala && packRate !== null && packRate > 0;
   const applicableRate =
     isPackPriced
       ? packRate
       : isLooseAllowed && looseRate > 0
-      ? (selectedWeightGrams / 1000) * looseRate
+      ? Math.round(((selectedWeightGrams / 1000) * looseRate) * 100) / 100
       : 0;
 
   const hasConfiguredPrice = isPackPriced || (isLooseAllowed && looseRate > 0);

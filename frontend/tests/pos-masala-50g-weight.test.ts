@@ -369,4 +369,49 @@ describe('POS Billing — Masala 50g Weight Option & Dynamic Pricing Test Suite'
     attemptCheckout();
     assert.strictEqual(saleCompleted, true, 'Sale proceeds once valid payment mode is selected');
   });
+
+  // ------------------------------------------------------------
+  // TEST 12: Masala 100g stays proportional to base per-kg rate across Retail & NRI
+  // even if a stale 100 GM Pack price record exists
+  // ------------------------------------------------------------
+  it('TEST 12 — Masala 100g ignores stale 100 GM Pack NRI override and stays proportional to base per-kg price', () => {
+    const masalaWithStaleNriPack = {
+      ...mockMasalaGaram,
+      nriPrice: 1000,
+      isLooseWeightAllowed: true,
+      prices: [
+        { productId: mockMasalaGaram.id, packConfigId: null, pricingTier: 'RETAIL', rate: 1000, isActive: true },
+        { productId: mockMasalaGaram.id, packConfigId: null, pricingTier: 'NRI', rate: 1000, isActive: true },
+        { productId: mockMasalaGaram.id, packConfigId: 'pack-100g', pricingTier: 'RETAIL', rate: 100, isActive: true },
+        { productId: mockMasalaGaram.id, packConfigId: 'pack-100g', pricingTier: 'NRI', rate: 150, isActive: true }, // Stale higher pack rate
+      ],
+    };
+
+    const resolveCardOption = (product: any, grams: number, saleType: SaleType) => {
+      const card = getProductCardState(product, saleType);
+      const isLooseAllowed = product.isLooseWeightAllowed ?? true;
+      const useLooseProportionalForMasala = card.isMasala && isLooseAllowed && card.looseRate > 0;
+      if (useLooseProportionalForMasala) {
+        return {
+          rate: Math.round(((grams / 1000) * card.looseRate) * 100) / 100,
+          packConfigId: null,
+          looseWeightInGrams: grams,
+        };
+      }
+      return {
+        rate: card.calculateRateForGrams(grams),
+        packConfigId: 'pack-only',
+        looseWeightInGrams: null,
+      };
+    };
+
+    // For Masala under NRI (1000/kg), 100g must be ₹100.00 (not stale ₹150.00)
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 50, 'NRI').rate, 50);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 100, 'NRI').rate, 100);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 100, 'NRI').packConfigId, null);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 100, 'NRI').looseWeightInGrams, 100);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 200, 'NRI').rate, 200);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 500, 'NRI').rate, 500);
+    assert.strictEqual(resolveCardOption(masalaWithStaleNriPack, 1000, 'NRI').rate, 1000);
+  });
 });

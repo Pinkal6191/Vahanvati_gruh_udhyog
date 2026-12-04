@@ -18,6 +18,56 @@ import {
 export { ResolvedItemOutput, ResolvedCartOutput };
 
 export class PricingService {
+  private static isMasalaProduct(product: any): boolean {
+    return Boolean(
+      product?.subcategory?.category?.code === 'CAT_MASALA' ||
+      product?.subcategory?.category?.name?.includes('મસાલા') ||
+      product?.subcategory?.category?.name?.toLowerCase().includes('masala') ||
+      product?.subcategory?.code?.includes('MASALA') ||
+      product?.subcategory?.name?.includes('મસાલા') ||
+      product?.subcategory?.name?.toLowerCase().includes('masala') ||
+      product?.name?.includes('મસાલો') ||
+      product?.name?.includes('મસાલા') ||
+      product?.name?.toLowerCase().includes('masala') ||
+      product?.code?.toUpperCase().includes('MASALA')
+    );
+  }
+
+  /**
+   * Keep active pack prices (e.g. 100 GM Pack) for Masala products strictly
+   * proportional when their base per-kg price (packConfigId = null) is updated.
+   */
+  private static async syncMasalaPackPrices(
+    tx: Prisma.TransactionClient,
+    product: any,
+    pricingTier: SaleType,
+    perKgRate: number
+  ): Promise<void> {
+    if (!this.isMasalaProduct(product) || perKgRate <= 0) return;
+
+    const packs = await tx.productPackConfiguration.findMany({
+      where: { productId: product.id, isActive: true },
+    });
+
+    for (const pack of packs) {
+      const grams = Number(pack.weightInBaseUnits);
+      if (grams <= 0) continue;
+
+      const proportionalRate = Math.round(((grams / 1000) * perKgRate) * 100) / 100;
+      await tx.productPrice.updateMany({
+        where: {
+          productId: product.id,
+          packConfigId: pack.id,
+          pricingTier,
+          isActive: true,
+        },
+        data: {
+          rate: new Prisma.Decimal(proportionalRate),
+        },
+      });
+    }
+  }
+
   /**
    * Helper: Validates whether a given date range overlaps with existing active price records
    * for the same product, pack variant, and pricing tier.
@@ -80,7 +130,10 @@ export class PricingService {
       // 1. Verify product exists
       const product = await tx.product.findUnique({
         where: { id: input.productId },
-        include: { primaryUnit: true },
+        include: {
+          primaryUnit: true,
+          subcategory: { include: { category: true } },
+        },
       });
       if (!product) {
         throw new NotFoundError('Product not found');
@@ -132,6 +185,10 @@ export class PricingService {
           createdBy: { select: { id: true, username: true, fullName: true, role: true } },
         },
       });
+
+      if (!input.packConfigId) {
+        await this.syncMasalaPackPrices(tx, product, pricingTier, Number(input.rate));
+      }
 
       // 5. Audit log
       await AuditService.log({
@@ -203,11 +260,22 @@ export class PricingService {
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
         include: {
-          product: { select: { id: true, name: true, code: true } },
+          product: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              subcategory: { include: { category: true } },
+            },
+          },
           packConfig: true,
           createdBy: { select: { id: true, username: true, fullName: true, role: true } },
         },
       });
+
+      if (!existing.packConfigId && input.rate !== undefined) {
+        await this.syncMasalaPackPrices(tx, updated.product, existing.pricingTier, Number(input.rate));
+      }
 
       // Audit log
       await AuditService.log({
@@ -600,7 +668,10 @@ export class PricingService {
 
       for (const item of prices) {
         // Validate product
-        const product = await tx.product.findUnique({ where: { id: item.productId } });
+        const product = await tx.product.findUnique({
+          where: { id: item.productId },
+          include: { subcategory: { include: { category: true } } },
+        });
         if (!product) {
           throw new NotFoundError(`Product ${item.productId} not found`);
         }
@@ -670,6 +741,10 @@ export class PricingService {
           });
 
           results.push(created);
+        }
+
+        if (!item.packConfigId) {
+          await this.syncMasalaPackPrices(tx, product, pricingTier, Number(item.rate));
         }
       }
 
