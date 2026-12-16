@@ -371,7 +371,15 @@ export function useBillingCart(): UseBillingCartReturn {
           gujaratiName: product.gujaratiName,
           productCode: product.code,
           packConfigId: resolvedPackConfigId,
-          packName: options?.packName || (resolvedPackConfigId ? 'Pack' : resolvedLooseWeight ? (resolvedLooseWeight >= 1000 ? `${resolvedLooseWeight / 1000} kg` : `${resolvedLooseWeight}g`) : 'Standard'),
+          packName:
+            options?.packName ||
+            (resolvedPackConfigId
+              ? 'Pack'
+              : resolvedLooseWeight
+              ? resolvedLooseWeight >= 1000
+                ? `${resolvedLooseWeight / 1000} kg`
+                : `${resolvedLooseWeight}g`
+              : product.primaryUnit?.symbol || 'Standard'),
           unitName: product.primaryUnit?.symbol || 'kg',
           quantity: qtyToAdd,
           looseWeightInGrams: resolvedLooseWeight,

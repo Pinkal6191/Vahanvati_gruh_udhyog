@@ -66,6 +66,18 @@ async function main() {
       conversionFactorToBase: 1.0,
     },
   });
+
+  const packet = await prisma.unit.upsert({
+    where: { id: '00000000-0000-0000-0000-000000000004' },
+    update: {},
+    create: {
+      id: '00000000-0000-0000-0000-000000000004',
+      name: 'Packet',
+      symbol: 'Packet',
+      isWeightBased: false,
+      conversionFactorToBase: 1.0,
+    },
+  });
   console.log('✅ Standard units seeded (Gram, KG, Piece).');
 
   // 3. System Default Walk-in Customer (BD-3 Approved)

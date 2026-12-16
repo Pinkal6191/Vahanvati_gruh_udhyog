@@ -37,7 +37,7 @@ import {
   UpdateProductionPayload,
 } from './production.api';
 import { ProductsApi, Product, Unit } from '../products/products.api';
-import { formatDate, formatGramsToKg } from '../../utils/formatters';
+import { formatDate, formatGramsToKg, formatQuantityWithUnit } from '../../utils/formatters';
 import './ProductionPage.css';
 
 export const ProductionPage: React.FC = () => {
@@ -222,10 +222,15 @@ export const ProductionPage: React.FC = () => {
   // Handle product select change in Add Form
   const handleProductSelect = (productId: string) => {
     const prod = products.find((p) => p.id === productId);
+    const matchingUnitId =
+      prod?.primaryUnitId ||
+      units.find((u) => u.isWeightBased === (prod?.primaryUnit?.isWeightBased ?? true))?.id ||
+      units[0]?.id ||
+      '';
     setAddForm((prev) => ({
       ...prev,
       productId,
-      unitId: prod?.primaryUnitId || prev.unitId || units[0]?.id || '',
+      unitId: matchingUnitId || prev.unitId || '',
       batchNumber: generateBatchNumber(prod?.code),
     }));
   };
@@ -516,6 +521,12 @@ export const ProductionPage: React.FC = () => {
   ];
 
   const selectedProductInfo = products.find((p) => p.id === addForm.productId);
+  const selectedProductIsWeightBased = selectedProductInfo?.primaryUnit
+    ? selectedProductInfo.primaryUnit.isWeightBased
+    : true;
+  const availableUnitsForSelected = selectedProductInfo
+    ? units.filter((u) => u.isWeightBased === selectedProductIsWeightBased)
+    : units;
 
   return (
     <div className="module-shell-page production-container">
@@ -767,8 +778,11 @@ export const ProductionPage: React.FC = () => {
               </span>
               <span>
                 <strong>Current Stock:</strong>{' '}
-                {selectedProductInfo.stock?.currentBalance ?? 0}{' '}
-                {selectedProductInfo.primaryUnit?.symbol || 'gm'}
+                {formatQuantityWithUnit(
+                  selectedProductInfo.stock?.currentBalance ?? 0,
+                  selectedProductInfo.primaryUnit?.isWeightBased ?? true,
+                  selectedProductInfo.primaryUnit?.symbol || 'Packet'
+                )}
               </span>
             </div>
           )}
@@ -784,7 +798,7 @@ export const ProductionPage: React.FC = () => {
                 min="0.01"
                 step="any"
                 className="form-input"
-                placeholder="e.g. 25 or 50000"
+                placeholder={selectedProductIsWeightBased ? 'e.g. 25 or 50000' : 'e.g. 50 (Packets)'}
                 value={addForm.quantityProduced}
                 onChange={(e) =>
                   setAddForm((prev) => ({
@@ -807,7 +821,7 @@ export const ProductionPage: React.FC = () => {
                 onChange={(e) => setAddForm((prev) => ({ ...prev, unitId: e.target.value }))}
                 disabled={isSubmitting}
               >
-                {units.map((u) => (
+                {(availableUnitsForSelected.length > 0 ? availableUnitsForSelected : units).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.symbol})
                   </option>
@@ -967,7 +981,7 @@ export const ProductionPage: React.FC = () => {
                 onChange={(e) => setEditForm((prev) => ({ ...prev, unitId: e.target.value }))}
                 disabled={isSubmitting}
               >
-                {units.map((u) => (
+                {(availableUnitsForSelected.length > 0 ? availableUnitsForSelected : units).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.symbol})
                   </option>

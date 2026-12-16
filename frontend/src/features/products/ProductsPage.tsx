@@ -24,7 +24,7 @@ import { Switch } from '../../components/forms/Switch/Switch';
 import { ConfirmationDialog } from '../../components/feedback/ConfirmationDialog/ConfirmationDialog';
 import { ErrorState } from '../../components/common/ErrorState/ErrorState';
 import { useToast } from '../../hooks/useToast';
-import { formatCurrency, formatGramsToKg } from '../../utils/formatters';
+import { formatCurrency, formatQuantityWithUnit } from '../../utils/formatters';
 import {
   ProductsApi,
   Product,
@@ -406,10 +406,11 @@ export const ProductsPage: React.FC = () => {
       cell: (row) => {
         const balance = row.stock?.currentBalance || 0;
         const symbol = row.primaryUnit?.symbol || 'GM';
+        const isWeightBased = row.primaryUnit?.isWeightBased ?? true;
         return (
           <div className="table-primary-info">
             <span className="info-title">
-              {formatGramsToKg(balance)}
+              {formatQuantityWithUnit(balance, isWeightBased, symbol)}
             </span>
             <span className="info-subtitle">Unit: {symbol}</span>
           </div>
@@ -712,7 +713,21 @@ export const ProductsPage: React.FC = () => {
               label="Primary Measurement Unit"
               id="prodUnit"
               value={formPrimaryUnitId}
-              onChange={(e) => setFormPrimaryUnitId(e.target.value)}
+              onChange={(e) => {
+                const nextUnitId = e.target.value;
+                setFormPrimaryUnitId(nextUnitId);
+                const selectedUnit = units.find((u) => u.id === nextUnitId);
+                if (selectedUnit) {
+                  if (!selectedUnit.isWeightBased) {
+                    setFormIsLooseAllowed(false);
+                    if (!editingProduct && formMinThreshold === 1000) {
+                      setFormMinThreshold(10);
+                    }
+                  } else if (!editingProduct) {
+                    setFormIsLooseAllowed(true);
+                  }
+                }
+              }}
               options={units.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` }))}
               isRequired
             />

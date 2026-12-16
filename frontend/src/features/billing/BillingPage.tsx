@@ -160,7 +160,7 @@ export const BillingPage: React.FC = () => {
     const WALK_IN_CUSTOMER_ID = '00000000-0000-0000-0000-000000000099';
     const isCreditSale = cart.paymentOption === 'CREDIT';
     const isPartialSale = cart.paymentOption === 'PARTIAL';
-    const isCreditOrPartial = isCreditSale || isPartialSale || (cart.paidAmount < cart.grandTotal && cart.paidAmount >= 0);
+    const isCreditOrPartial = isCreditSale || isPartialSale;
 
     if (isCreditOrPartial) {
       if (!cart.customer || !cart.customer.id || cart.customer.id === WALK_IN_CUSTOMER_ID) {
@@ -171,6 +171,15 @@ export const BillingPage: React.FC = () => {
         });
         return;
       }
+    }
+
+    if (cart.paymentOption === 'FULL' && cart.paidAmount > 0 && cart.paidAmount < cart.grandTotal) {
+      addToast({
+        title: 'Insufficient Tender Amount',
+        message: `Paid amount (${formatCurrency(cart.paidAmount)}) cannot be less than bill total (${formatCurrency(cart.grandTotal)}) for Full Paid. Enter the full amount or select Partial Pay.`,
+        variant: 'warning',
+      });
+      return;
     }
 
     // 5. Upfront payment validation based on actual upfront amount

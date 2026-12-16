@@ -405,7 +405,7 @@ export class PricingService {
           : `${input.looseWeightInGrams}g`;
       baseWeightDeducted = input.looseWeightInGrams * quantity;
     } else {
-      weightOrPackName = `${quantity} ${product.primaryUnit.symbol}`;
+      weightOrPackName = product.primaryUnit.symbol;
       baseWeightDeducted = quantity;
     }
 

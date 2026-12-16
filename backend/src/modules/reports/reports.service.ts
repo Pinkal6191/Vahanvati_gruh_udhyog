@@ -731,7 +731,7 @@ export class ReportsService {
       where,
       include: {
         product: { select: { id: true, name: true, code: true } },
-        unit: { select: { id: true, name: true, symbol: true } },
+        unit: { select: { id: true, name: true, symbol: true, isWeightBased: true } },
       },
       orderBy: { productionDate: 'asc' },
     });
@@ -766,10 +766,12 @@ export class ReportsService {
           entry.effectiveQuantityProduced != null
             ? Number(entry.effectiveQuantityProduced)
             : Number(entry.quantityProduced);
-        const effWeight =
-          entry.effectiveBaseWeight != null
+        const isWeightBased = entry.unit?.isWeightBased !== false;
+        const effWeight = isWeightBased
+          ? entry.effectiveBaseWeight != null
             ? Number(entry.effectiveBaseWeight)
-            : Number(entry.baseWeightAdded);
+            : Number(entry.baseWeightAdded)
+          : 0;
 
         totalCompletedQuantityProduced += effQty;
         totalCompletedBaseWeightAdded += effWeight;
@@ -868,7 +870,10 @@ export class ReportsService {
     const categorizedStocks = stocks.map((s) => {
       const balance = Number(s.currentBalance);
       const threshold = Number(s.minimumThreshold);
-      totalStockWeight += balance;
+      const isWeightBased = s.product.primaryUnit.isWeightBased;
+      if (isWeightBased) {
+        totalStockWeight += balance;
+      }
 
       let stockStatus: 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
       if (balance <= 0) {
@@ -889,6 +894,7 @@ export class ReportsService {
         categoryName: s.product.subcategory.category.name,
         subcategoryName: s.product.subcategory.name,
         unitSymbol: s.product.primaryUnit.symbol,
+        isWeightBased,
         currentBalance: balance,
         minimumThreshold: threshold,
         stockStatus,
@@ -946,7 +952,14 @@ export class ReportsService {
       prisma.stockMovement.findMany({
         where,
         include: {
-          product: { select: { id: true, name: true, code: true } },
+          product: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              primaryUnit: { select: { symbol: true, isWeightBased: true } },
+            },
+          },
           user: { select: { id: true, fullName: true, username: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -1261,15 +1274,17 @@ export class ReportsService {
         quantityProduced: true,
         effectiveBaseWeight: true,
         effectiveQuantityProduced: true,
+        unit: { select: { isWeightBased: true } },
       },
     });
 
     const totalProductionWeight = round2(
-      production.reduce(
-        (acc, p) =>
-          acc + Number(p.effectiveBaseWeight != null ? p.effectiveBaseWeight : p.baseWeightAdded),
-        0
-      )
+      production.reduce((acc, p) => {
+        if (p.unit?.isWeightBased === false) return acc;
+        return (
+          acc + Number(p.effectiveBaseWeight != null ? p.effectiveBaseWeight : p.baseWeightAdded)
+        );
+      }, 0)
     );
     const productionEntriesCount = production.length;
 

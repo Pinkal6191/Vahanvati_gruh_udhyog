@@ -24,7 +24,11 @@ import {
   MovementType,
   MovementQueryParams,
 } from './inventory.api';
-import { formatDateTime, formatGramsToKg, formatDeltaWeight } from '../../utils/formatters';
+import {
+  formatDateTime,
+  formatQuantityWithUnit,
+  formatDeltaWithUnit,
+} from '../../utils/formatters';
 import './StockPage.css';
 
 export const StockMovementsPage: React.FC = () => {
@@ -142,7 +146,7 @@ export const StockMovementsPage: React.FC = () => {
         const isPositive = row.quantityDelta > 0;
         return (
           <span className={isPositive ? 'movement-quantity-in' : 'movement-quantity-out'}>
-            {formatDeltaWeight(row.quantityDelta)}
+            {formatDeltaWithUnit(row.quantityDelta, row.isWeightBased ?? true, row.unitSymbol)}
           </span>
         );
       },
@@ -152,7 +156,7 @@ export const StockMovementsPage: React.FC = () => {
       key: 'balanceAfter',
       cell: (row) => (
         <span style={{ fontWeight: 600 }}>
-          {formatGramsToKg(row.balanceAfter)}
+          {formatQuantityWithUnit(row.balanceAfter, row.isWeightBased ?? true, row.unitSymbol)}
         </span>
       ),
     },

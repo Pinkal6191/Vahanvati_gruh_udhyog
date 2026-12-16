@@ -137,6 +137,8 @@ export interface ProductSaleRecord {
   productCode: string;
   categoryName: string;
   subcategoryName: string;
+  unitSymbol?: string;
+  isWeightBased?: boolean;
   quantitySold: number;
   weightSold: number;
   salesAmount: number;
@@ -305,6 +307,7 @@ export interface StockReportRecord {
   categoryName: string;
   subcategoryName: string;
   unitSymbol: string;
+  isWeightBased?: boolean;
   currentBalance: number;
   minimumThreshold: number;
   stockStatus: 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
@@ -350,6 +353,10 @@ export interface StockMovementRecord {
     id: string;
     name: string;
     code: string;
+    primaryUnit?: {
+      symbol: string;
+      isWeightBased: boolean;
+    };
   };
   user: {
     id: string;

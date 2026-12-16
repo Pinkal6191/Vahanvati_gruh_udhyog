@@ -138,7 +138,9 @@ export const ProductSalesReportPage: React.FC = () => {
       align: 'right' as const,
       cell: (row: ProductSaleRecord) => (
         <span style={{ textAlign: 'right', display: 'block', fontWeight: 600 }}>
-          {row.quantitySold}
+          {row.isWeightBased === false && row.unitSymbol
+            ? `${row.quantitySold} ${row.unitSymbol}`
+            : row.quantitySold}
         </span>
       ),
     },
@@ -148,7 +150,7 @@ export const ProductSalesReportPage: React.FC = () => {
       align: 'right' as const,
       cell: (row: ProductSaleRecord) => (
         <span style={{ textAlign: 'right', display: 'block' }}>
-          {formatWeight(row.weightSold)}
+          {row.isWeightBased === false ? '—' : formatWeight(row.weightSold)}
         </span>
       ),
     },

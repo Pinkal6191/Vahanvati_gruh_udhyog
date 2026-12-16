@@ -20,7 +20,11 @@ import {
   StockMovementRecord,
   MovementType,
 } from './reports.api';
-import { formatDateTime, formatGramsToKg, formatDeltaWeight } from '../../utils/formatters';
+import {
+  formatDateTime,
+  formatQuantityWithUnit,
+  formatDeltaWithUnit,
+} from '../../utils/formatters';
 import './Reports.css';
 
 export const StockMovementsReportPage: React.FC = () => {
@@ -157,7 +161,11 @@ export const StockMovementsReportPage: React.FC = () => {
               color: isPositive ? '#16803C' : '#C62828',
             }}
           >
-            {formatDeltaWeight(num)}
+            {formatDeltaWithUnit(
+              num,
+              row.product?.primaryUnit?.isWeightBased ?? true,
+              row.product?.primaryUnit?.symbol || 'Packet'
+            )}
           </span>
         );
       },
@@ -168,7 +176,11 @@ export const StockMovementsReportPage: React.FC = () => {
       align: 'right' as const,
       cell: (row: StockMovementRecord) => (
         <span style={{ textAlign: 'right', display: 'block', fontWeight: 600 }}>
-          {formatGramsToKg(row.balanceAfter)}
+          {formatQuantityWithUnit(
+            row.balanceAfter,
+            row.product?.primaryUnit?.isWeightBased ?? true,
+            row.product?.primaryUnit?.symbol || 'Packet'
+          )}
         </span>
       ),
     },

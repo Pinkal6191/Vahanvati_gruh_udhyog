@@ -638,6 +638,7 @@ export class ProductionService {
           where: {
             status: ProductionStatus.COMPLETED,
             productionDate: { gte: todayStart, lte: todayEnd },
+            unit: { isWeightBased: true },
           },
           select: { baseWeightAdded: true },
         }),

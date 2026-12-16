@@ -425,7 +425,7 @@ export async function exportProductSalesReportToPdf(data: any, query: any): Prom
     const avgRate = Number(p.averageSellingRate ?? p.averagePrice ?? (qty > 0 ? rev / qty : 0));
     const isWeightBased = typeof p.isWeightBased === 'boolean'
       ? p.isWeightBased
-      : (p.unitSymbol !== 'pc' && p.primaryUnit !== 'pc');
+      : (p.unitSymbol !== 'pc' && p.unitSymbol !== 'Packet' && p.primaryUnit !== 'pc');
 
     totalQty += qty;
     if (isWeightBased) {

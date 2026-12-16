@@ -3,7 +3,7 @@ import { Package, AlertTriangle, PackageX, Plus } from 'lucide-react';
 import { Product } from '../../products/products.api';
 import { CustomerType } from '../../../types/common.types';
 import { SaleType } from '../../../types/auth.types';
-import { formatGramsToKg } from '../../../utils/formatters';
+import { formatQuantityWithUnit } from '../../../utils/formatters';
 import { resolveApplicablePackPrice, resolveApplicableBasePrice } from '../utils/pricingUtils';
 
 export interface ProductCardProps {
@@ -26,28 +26,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   saleType,
   onAddToCart,
 }) => {
+  const isWeightBasedProduct = product.primaryUnit?.isWeightBased !== false;
   const stockBalance = product.stock?.currentBalance ?? 0;
   const isOutOfStock = stockBalance <= 0;
-  const isLowStock = stockBalance > 0 && stockBalance <= (product.stock?.minimumThreshold ?? 1000);
+  const isLowStock =
+    stockBalance > 0 &&
+    stockBalance <= (product.stock?.minimumThreshold ?? (isWeightBasedProduct ? 1000 : 10));
 
   // Check if product is Masala category/item
   const isMasala =
-    product.subcategory?.category?.code === 'CAT_MASALA' ||
-    product.subcategory?.category?.name?.includes('મસાલા') ||
-    product.subcategory?.category?.name?.toLowerCase().includes('masala') ||
-    product.subcategory?.code?.includes('MASALA') ||
-    product.subcategory?.name?.includes('મસાલા') ||
-    product.subcategory?.name?.toLowerCase().includes('masala') ||
-    product.name?.includes('મસાલો') ||
-    product.name?.includes('મસાલા') ||
-    product.name?.toLowerCase().includes('masala') ||
-    product.code?.toUpperCase().startsWith('MASALA') ||
-    product.code?.toUpperCase().includes('MASALA');
+    isWeightBasedProduct &&
+    (product.subcategory?.category?.code === 'CAT_MASALA' ||
+      product.subcategory?.category?.name?.includes('મસાલા') ||
+      product.subcategory?.category?.name?.toLowerCase().includes('masala') ||
+      product.subcategory?.code?.includes('MASALA') ||
+      product.subcategory?.name?.includes('મસાલા') ||
+      product.subcategory?.name?.toLowerCase().includes('masala') ||
+      product.name?.includes('મસાલો') ||
+      product.name?.includes('મસાલા') ||
+      product.name?.toLowerCase().includes('masala') ||
+      product.code?.toUpperCase().startsWith('MASALA') ||
+      product.code?.toUpperCase().includes('MASALA'));
 
-  // Fast-touch weight presets:
+  // Fast-touch weight presets (ONLY for weight-based items):
   // For Masala products: 50g, 100g, 200g, 500g, 1 kg
-  // For other products: 500g, 1 kg
-  const basePresets = isMasala
+  // For other weight products: 500g, 1 kg
+  const basePresets = !isWeightBasedProduct
+    ? []
+    : isMasala
     ? [
         { label: '50g', grams: 50 },
         { label: '100g', grams: 100 },
@@ -115,30 +121,37 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     ? resolveApplicablePackPrice((product as any).prices, matchingPack.id, saleType)
     : null;
 
-  // Calculated rate for current selected weight
+  // Calculated rate for current selected option
   const packRate = packPriceRecord ? Number(packPriceRecord.rate) : null;
   const isPackPriced = !useLooseProportionalForMasala && packRate !== null && packRate > 0;
+  const isUnitPriced = !isWeightBasedProduct && !isPackPriced;
   const applicableRate =
     isPackPriced
       ? packRate
+      : isUnitPriced
+      ? (looseRate > 0 ? looseRate : 0)
       : isLooseAllowed && looseRate > 0
       ? Math.round(((selectedWeightGrams / 1000) * looseRate) * 100) / 100
       : 0;
 
-  const hasConfiguredPrice = isPackPriced || (isLooseAllowed && looseRate > 0);
+  const hasConfiguredPrice =
+    isPackPriced || (isUnitPriced && looseRate > 0) || (isLooseAllowed && looseRate > 0);
 
-  const selectedOpt = weightOptions.find((o) => o.grams === selectedWeightGrams);
+  const selectedOpt = isWeightBasedProduct
+    ? weightOptions.find((o) => o.grams === selectedWeightGrams)
+    : undefined;
+  const unitDisplayLabel = isWeightBasedProduct
+    ? (selectedOpt?.label || `${selectedWeightGrams}g`)
+    : (product.primaryUnit?.symbol || 'Packet');
 
   const handleAddToCart = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!hasConfiguredPrice || isOutOfStock) return;
 
-    const label = selectedOpt ? selectedOpt.label : `${selectedWeightGrams}g`;
-
     onAddToCart(product, {
       packConfigId: isPackPriced ? matchingPack?.id : null,
-      packName: label,
-      looseWeightInGrams: isPackPriced ? null : selectedWeightGrams,
+      packName: unitDisplayLabel,
+      looseWeightInGrams: isPackPriced || !isWeightBasedProduct ? null : selectedWeightGrams,
       quantity: 1,
     });
   };
@@ -181,24 +194,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         )}
       </div>
 
-      {/* FAST-TOUCH WEIGHT BUTTONS (NO DROPDOWN) */}
-      <div className="pos-weight-selector" onClick={(e) => e.stopPropagation()}>
-        {weightOptions.map((opt) => {
-          const isActive = selectedWeightGrams === opt.grams;
-          return (
-            <button
-              key={opt.grams}
-              type="button"
-              className={`pos-weight-chip-btn ${isActive ? 'active' : ''}`}
-              onClick={(e) => handleOptionClick(opt.grams, e)}
-              title={isActive ? `Selected ${opt.label}` : `Select ${opt.label}`}
-              aria-pressed={isActive}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* FAST-TOUCH WEIGHT BUTTONS (ONLY FOR WEIGHT-BASED ITEMS) */}
+      {weightOptions.length > 0 && (
+        <div className="pos-weight-selector" onClick={(e) => e.stopPropagation()}>
+          {weightOptions.map((opt) => {
+            const isActive = selectedWeightGrams === opt.grams;
+            return (
+              <button
+                key={opt.grams}
+                type="button"
+                className={`pos-weight-chip-btn ${isActive ? 'active' : ''}`}
+                onClick={(e) => handleOptionClick(opt.grams, e)}
+                title={isActive ? `Selected ${opt.label}` : `Select ${opt.label}`}
+                aria-pressed={isActive}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="pos-card-footer">
         <div className="pos-price-block">
@@ -206,7 +221,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <>
               <span className="pos-currency-symbol">₹</span>
               <span className="pos-price-amount">{applicableRate.toFixed(2)}</span>
-              <span className="pos-price-weight-tag">/{selectedOpt?.label || 'unit'}</span>
+              <span className="pos-price-weight-tag">/{unitDisplayLabel}</span>
             </>
           ) : (
             <span
@@ -225,14 +240,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <span>Out of Stock</span>
             </span>
           ) : isLowStock ? (
-            <span className="pos-stock-badge low-stock" title={`Low Stock: ${formatGramsToKg(stockBalance)}`}>
+            <span
+              className="pos-stock-badge low-stock"
+              title={`Low Stock: ${formatQuantityWithUnit(stockBalance, isWeightBasedProduct, product.primaryUnit?.symbol || 'Packet')}`}
+            >
               <AlertTriangle size={12} />
-              <span>{formatGramsToKg(stockBalance)}</span>
+              <span>{formatQuantityWithUnit(stockBalance, isWeightBasedProduct, product.primaryUnit?.symbol || 'Packet')}</span>
             </span>
           ) : (
-            <span className="pos-stock-badge in-stock" title={`In Stock: ${formatGramsToKg(stockBalance)}`}>
+            <span
+              className="pos-stock-badge in-stock"
+              title={`In Stock: ${formatQuantityWithUnit(stockBalance, isWeightBasedProduct, product.primaryUnit?.symbol || 'Packet')}`}
+            >
               <Package size={12} />
-              <span>{formatGramsToKg(stockBalance)}</span>
+              <span>{formatQuantityWithUnit(stockBalance, isWeightBasedProduct, product.primaryUnit?.symbol || 'Packet')}</span>
             </span>
           )}
         </div>
@@ -242,7 +263,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           className="pos-quick-add-btn"
           disabled={!hasConfiguredPrice || isOutOfStock}
           onClick={(e) => handleAddToCart(e)}
-          title={!hasConfiguredPrice ? `No ${saleType} price configured` : `Add ${selectedOpt?.label} to cart`}
+          title={!hasConfiguredPrice ? `No ${saleType} price configured` : `Add ${unitDisplayLabel} to cart`}
           aria-label="Add to cart"
         >
           <Plus size={16} />

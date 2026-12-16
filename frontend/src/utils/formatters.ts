@@ -53,6 +53,42 @@ export function formatDeltaWeight(grams: number | string | null | undefined): st
 }
 
 /**
+ * Format stock/production quantity dynamically: grams/kg for weight-based items,
+ * or `<count> <unitSymbol>` (e.g. `25 Packet`, `5 pc`) for count/packet-based items.
+ */
+export function formatQuantityWithUnit(
+  value: number | string | null | undefined,
+  isWeightBased: boolean = true,
+  unitSymbol: string = 'Packet'
+): string {
+  if (!isWeightBased) {
+    const num = typeof value === 'string' ? parseFloat(value) : Number(value ?? 0);
+    if (isNaN(num)) return `0 ${unitSymbol}`;
+    const cleanNum = Number(num.toFixed(2)).toString();
+    return `${cleanNum} ${unitSymbol}`;
+  }
+  return formatGramsToKg(value);
+}
+
+/**
+ * Format stock/ledger delta dynamically with sign and unit.
+ */
+export function formatDeltaWithUnit(
+  value: number | string | null | undefined,
+  isWeightBased: boolean = true,
+  unitSymbol: string = 'Packet'
+): string {
+  if (!isWeightBased) {
+    const num = typeof value === 'string' ? parseFloat(value) : Number(value ?? 0);
+    if (isNaN(num) || num === 0) return `0 ${unitSymbol}`;
+    const sign = num > 0 ? '+' : '-';
+    const absVal = Number(Math.abs(num).toFixed(2)).toString();
+    return `${sign}${absVal} ${unitSymbol}`;
+  }
+  return formatDeltaWeight(value);
+}
+
+/**
  * Format Indian mobile number with country code and spacing
  */
 export function formatIndianMobile(mobile: string | null | undefined): string {

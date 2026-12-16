@@ -496,6 +496,7 @@ export class StockService {
       productName: m.product.name,
       productCode: m.product.code,
       unitSymbol: m.product.primaryUnit.symbol,
+      isWeightBased: m.product.primaryUnit.isWeightBased,
       movementType: m.movementType,
       referenceType: m.referenceType,
       referenceId: m.referenceId,

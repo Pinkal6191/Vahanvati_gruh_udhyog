@@ -37,7 +37,12 @@ import {
   StockMovement,
 } from './inventory.api';
 import { CategoriesApi, Category } from '../categories/categories.api';
-import { formatDate, formatDateTime, formatGramsToKg, formatDeltaWeight } from '../../utils/formatters';
+import {
+  formatDate,
+  formatDateTime,
+  formatQuantityWithUnit,
+  formatDeltaWithUnit,
+} from '../../utils/formatters';
 import './StockPage.css';
 
 export const StockPage: React.FC = () => {
@@ -274,7 +279,7 @@ export const StockPage: React.FC = () => {
         return (
           <div className="stock-balance-cell">
             <span className={`stock-balance-value ${statusClass}`}>
-              {formatGramsToKg(row.currentBalance)}
+              {formatQuantityWithUnit(row.currentBalance, row.isWeightBased, row.unitSymbol)}
             </span>
           </div>
         );
@@ -285,7 +290,7 @@ export const StockPage: React.FC = () => {
       key: 'minimumThreshold',
       cell: (row) => (
         <span className="threshold-indicator">
-          {formatGramsToKg(row.minimumThreshold)}
+          {formatQuantityWithUnit(row.minimumThreshold, row.isWeightBased, row.unitSymbol)}
         </span>
       ),
     },
@@ -585,14 +590,22 @@ export const StockPage: React.FC = () => {
                       : 'var(--color-success)',
                   }}
                 >
-                  {formatGramsToKg(selectedProductStock.currentBalance)}
+                  {formatQuantityWithUnit(
+                    selectedProductStock.currentBalance,
+                    selectedProductStock.isWeightBased,
+                    selectedProductStock.unitSymbol
+                  )}
                 </span>
               </div>
 
               <div className="stock-metric-tile">
                 <span className="metric-tile-title">Minimum Threshold</span>
                 <span className="metric-tile-number" style={{ color: 'var(--color-text-secondary)' }}>
-                  {formatGramsToKg(selectedProductStock.minimumThreshold)}
+                  {formatQuantityWithUnit(
+                    selectedProductStock.minimumThreshold,
+                    selectedProductStock.isWeightBased,
+                    selectedProductStock.unitSymbol
+                  )}
                 </span>
               </div>
             </div>
@@ -611,7 +624,11 @@ export const StockPage: React.FC = () => {
                 <AlertTriangle size={18} />
                 <div>
                   <strong>Low Stock Warning</strong>: Balance is at or below the safety threshold of{' '}
-                  {formatGramsToKg(selectedProductStock.minimumThreshold)}.
+                  {formatQuantityWithUnit(
+                    selectedProductStock.minimumThreshold,
+                    selectedProductStock.isWeightBased,
+                    selectedProductStock.unitSymbol
+                  )}.
                 </div>
               </div>
             ) : (
@@ -716,10 +733,19 @@ export const StockPage: React.FC = () => {
                             fontSize: 'var(--font-size-sm)',
                           }}
                         >
-                          {formatDeltaWeight(m.quantityDelta)}
+                          {formatDeltaWithUnit(
+                            m.quantityDelta,
+                            selectedProductStock.isWeightBased,
+                            selectedProductStock.unitSymbol
+                          )}
                         </span>
                         <div style={{ color: 'var(--color-text-secondary)' }}>
-                          Bal: {formatGramsToKg(m.balanceAfter)}
+                          Bal:{' '}
+                          {formatQuantityWithUnit(
+                            m.balanceAfter,
+                            selectedProductStock.isWeightBased,
+                            selectedProductStock.unitSymbol
+                          )}
                         </div>
                       </div>
                     </div>
@@ -761,7 +787,8 @@ export const StockPage: React.FC = () => {
             >
               {stocks.map((s) => (
                 <option key={s.productId} value={s.productId}>
-                  {s.productName} [{s.productCode}] — Current: {formatGramsToKg(s.currentBalance)}
+                  {s.productName} [{s.productCode}] — Current:{' '}
+                  {formatQuantityWithUnit(s.currentBalance, s.isWeightBased, s.unitSymbol)}
                 </option>
               ))}
             </select>
@@ -770,10 +797,24 @@ export const StockPage: React.FC = () => {
           {selectedProductForAdjust && (
             <div className="product-picker-preview">
               <span>
-                Current Balance: <strong>{formatGramsToKg(selectedProductForAdjust.currentBalance)}</strong>
+                Current Balance:{' '}
+                <strong>
+                  {formatQuantityWithUnit(
+                    selectedProductForAdjust.currentBalance,
+                    selectedProductForAdjust.isWeightBased,
+                    selectedProductForAdjust.unitSymbol
+                  )}
+                </strong>
               </span>
               <span>
-                Min Threshold: <strong>{formatGramsToKg(selectedProductForAdjust.minimumThreshold)}</strong>
+                Min Threshold:{' '}
+                <strong>
+                  {formatQuantityWithUnit(
+                    selectedProductForAdjust.minimumThreshold,
+                    selectedProductForAdjust.isWeightBased,
+                    selectedProductForAdjust.unitSymbol
+                  )}
+                </strong>
               </span>
             </div>
           )}

@@ -64,6 +64,7 @@ export interface StockMovement {
   productName: string;
   productCode: string;
   unitSymbol: string;
+  isWeightBased?: boolean;
   movementType: MovementType;
   referenceType: ReferenceType;
   referenceId: string;
