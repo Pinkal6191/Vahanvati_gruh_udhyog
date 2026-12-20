@@ -69,21 +69,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   // Packs matching product configuration
   const packs = product.packConfigurations || [];
 
-  // Build selectable weight options: start with presets, and include explicit packs if defined
-  // without duplicate options for the same weight
-  const weightOptions = [...basePresets];
-  if (packs.length > 0) {
-    for (const pack of packs) {
-      const packGrams = Number(pack.weightInBaseUnits);
-      if (packGrams > 0 && !weightOptions.some((opt) => opt.grams === packGrams)) {
-        weightOptions.push({
-          label: pack.packName || `${packGrams}g`,
-          grams: packGrams,
-        });
-      }
-    }
-    weightOptions.sort((a, b) => a.grams - b.grams);
-  }
+  // When a non-Masala weight-based product explicitly defines pack configurations
+  // (e.g. [250g, 500g, 1 kg]), display ONLY those configured pack buttons on POS.
+  // Products without custom packs keep the default weight presets.
+  const useCustomPacksOnly = isWeightBasedProduct && !isMasala && packs.length > 0;
+  const weightOptions: Array<{ label: string; grams: number }> = useCustomPacksOnly
+    ? packs
+        .filter((p) => p.isActive !== false && Number(p.weightInBaseUnits) > 0)
+        .map((p) => {
+          const grams = Number(p.weightInBaseUnits);
+          return {
+            label: p.packName || (grams >= 1000 ? `${grams / 1000} kg` : `${grams}g`),
+            grams,
+            order: p.displayOrder ?? 0,
+          };
+        })
+        .filter((opt, idx, arr) => arr.findIndex((o) => o.grams === opt.grams) === idx)
+        .sort((a, b) => a.order - b.order || a.grams - b.grams)
+        .map(({ label, grams }) => ({ label, grams }))
+    : [...basePresets];
 
   // Default selection: 100g for Masala (or first available option), 500g for others
   const defaultTarget = isMasala ? 100 : 500;
@@ -92,6 +96,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     : (weightOptions[0]?.grams ?? 500);
 
   const [selectedWeightGrams, setSelectedWeightGrams] = useState<number>(initialWeight);
+  const activeWeightGrams =
+    weightOptions.length === 0
+      ? selectedWeightGrams
+      : weightOptions.some((o) => o.grams === selectedWeightGrams)
+      ? selectedWeightGrams
+      : weightOptions[0].grams;
 
   // Loose / base per-kg rate resolved according to SaleType (never fall back across sale types)
   const basePriceRecord = resolveApplicableBasePrice((product as any).prices, saleType);
@@ -110,7 +120,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const useLooseProportionalForMasala = isMasala && isLooseAllowed && looseRate > 0;
 
   // Packs matching selected weight: find all matching packs, prioritizing any pack with an active, effective price for the active saleType
-  const matchingPacks = packs.filter((p) => Number(p.weightInBaseUnits) === selectedWeightGrams);
+  const matchingPacks = packs.filter((p) => Number(p.weightInBaseUnits) === activeWeightGrams);
   const matchingPackWithPrice = matchingPacks.find(
     (p) => resolveApplicablePackPrice((product as any).prices, p.id, saleType) !== null
   );
@@ -131,17 +141,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       : isUnitPriced
       ? (looseRate > 0 ? looseRate : 0)
       : isLooseAllowed && looseRate > 0
-      ? Math.round(((selectedWeightGrams / 1000) * looseRate) * 100) / 100
+      ? Math.round(((activeWeightGrams / 1000) * looseRate) * 100) / 100
       : 0;
 
   const hasConfiguredPrice =
     isPackPriced || (isUnitPriced && looseRate > 0) || (isLooseAllowed && looseRate > 0);
 
   const selectedOpt = isWeightBasedProduct
-    ? weightOptions.find((o) => o.grams === selectedWeightGrams)
+    ? weightOptions.find((o) => o.grams === activeWeightGrams)
     : undefined;
   const unitDisplayLabel = isWeightBasedProduct
-    ? (selectedOpt?.label || `${selectedWeightGrams}g`)
+    ? (selectedOpt?.label || `${activeWeightGrams}g`)
     : (product.primaryUnit?.symbol || 'Packet');
 
   const handleAddToCart = (e?: React.MouseEvent) => {
@@ -151,7 +161,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     onAddToCart(product, {
       packConfigId: isPackPriced ? matchingPack?.id : null,
       packName: unitDisplayLabel,
-      looseWeightInGrams: isPackPriced || !isWeightBasedProduct ? null : selectedWeightGrams,
+      looseWeightInGrams: isPackPriced || !isWeightBasedProduct ? null : activeWeightGrams,
       quantity: 1,
     });
   };
@@ -198,7 +208,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {weightOptions.length > 0 && (
         <div className="pos-weight-selector" onClick={(e) => e.stopPropagation()}>
           {weightOptions.map((opt) => {
-            const isActive = selectedWeightGrams === opt.grams;
+            const isActive = activeWeightGrams === opt.grams;
             return (
               <button
                 key={opt.grams}

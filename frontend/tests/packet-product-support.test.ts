@@ -24,7 +24,7 @@ describe('Packet / Non-Weight Frontend Support', () => {
     assert.ok(src.includes('const isWeightBasedProduct = product.primaryUnit?.isWeightBased !== false'));
     assert.ok(src.includes('weightOptions.length > 0'));
     assert.ok(src.includes('isUnitPriced'));
-    assert.ok(src.includes('looseWeightInGrams: isPackPriced || !isWeightBasedProduct ? null : selectedWeightGrams'));
+    assert.ok(src.includes('looseWeightInGrams: isPackPriced || !isWeightBasedProduct ? null : activeWeightGrams'));
     assert.ok(src.includes('formatQuantityWithUnit(stockBalance, isWeightBasedProduct'));
   });
 

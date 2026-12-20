@@ -77,6 +77,15 @@ export interface ProductQueryParams {
   limit?: number;
 }
 
+export interface ProductPackOptionInput {
+  packName: string;
+  weightInGrams: number;
+  displayOrder: number;
+  retailPrice?: number | null;
+  nriPrice?: number | null;
+  wholesalePrice?: number | null;
+}
+
 export interface CreateProductInput {
   categoryId?: string;
   subcategoryId: string;
@@ -92,6 +101,8 @@ export interface CreateProductInput {
   indianPrice?: number;
   nriPrice?: number;
   wholesalePrice?: number;
+  // Optional POS pack options & independent pack pricing
+  packOptions?: ProductPackOptionInput[];
 }
 
 export interface UpdateProductInput {
@@ -109,6 +120,8 @@ export interface UpdateProductInput {
   indianPrice?: number;
   nriPrice?: number;
   wholesalePrice?: number;
+  // Optional POS pack options & independent pack pricing
+  packOptions?: ProductPackOptionInput[];
 }
 
 export interface ProductPriceEntry {

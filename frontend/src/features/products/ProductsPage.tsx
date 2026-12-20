@@ -31,10 +31,51 @@ import {
   Unit,
   CreateProductInput,
   UpdateProductInput,
+  ProductPackOptionInput,
 } from './products.api';
 import { CategoriesApi, Category } from '../categories/categories.api';
 import { SubcategoriesApi, Subcategory } from '../subcategories/subcategories.api';
 import './master-data.css';
+
+const WEIGHT_PACK_PRESETS = [
+  { weightInGrams: 50, packName: '50g', displayOrder: 1 },
+  { weightInGrams: 100, packName: '100g', displayOrder: 2 },
+  { weightInGrams: 200, packName: '200g', displayOrder: 3 },
+  { weightInGrams: 250, packName: '250g', displayOrder: 4 },
+  { weightInGrams: 500, packName: '500g', displayOrder: 5 },
+  { weightInGrams: 1000, packName: '1 kg', displayOrder: 6 },
+];
+
+interface PackOptionDraft {
+  weightInGrams: number;
+  packName: string;
+  displayOrder: number;
+  enabled: boolean;
+  retailPrice: string;
+  nriPrice: string;
+  wholesalePrice: string;
+  retailCustom: boolean;
+  nriCustom: boolean;
+  wholesaleCustom: boolean;
+}
+
+const calcAutoPackRate = (perKgStr: string, grams: number): string => {
+  const base = parseFloat(perKgStr);
+  if (!perKgStr || isNaN(base) || base <= 0) return '';
+  return String(Math.round(((grams / 1000) * base) * 100) / 100);
+};
+
+const createInitialPackDrafts = (): PackOptionDraft[] =>
+  WEIGHT_PACK_PRESETS.map((p) => ({
+    ...p,
+    enabled: false,
+    retailPrice: '',
+    nriPrice: '',
+    wholesalePrice: '',
+    retailCustom: false,
+    nriCustom: false,
+    wholesaleCustom: false,
+  }));
 
 export const ProductsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -73,6 +114,8 @@ export const ProductsPage: React.FC = () => {
   const [formIndianPrice, setFormIndianPrice] = useState<string>('');
   const [formNriPrice, setFormNriPrice] = useState<string>('');
   const [formWholesalePrice, setFormWholesalePrice] = useState<string>('');
+  const [formPackDrafts, setFormPackDrafts] = useState<PackOptionDraft[]>(createInitialPackDrafts);
+  const [hadInitialPacks, setHadInitialPacks] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
@@ -176,6 +219,8 @@ export const ProductsPage: React.FC = () => {
     setFormIndianPrice('');
     setFormNriPrice('');
     setFormWholesalePrice('');
+    setFormPackDrafts(createInitialPackDrafts());
+    setHadInitialPacks(false);
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -193,21 +238,103 @@ export const ProductsPage: React.FC = () => {
     setFormBarcode(product.barcode || '');
     setFormMinThreshold(product.stock?.minimumThreshold || 0);
     setFormIsLooseAllowed(product.isLooseWeightAllowed);
-    setFormIndianPrice(product.indianPrice ? String(product.indianPrice) : '');
-    setFormNriPrice(product.nriPrice ? String(product.nriPrice) : '');
+    const initRetailStr = product.indianPrice ? String(product.indianPrice) : '';
+    const initNriStr = product.nriPrice ? String(product.nriPrice) : '';
     const defaultWholesale = product.wholesalePrice ?? product.indianPrice;
-    setFormWholesalePrice(defaultWholesale ? String(defaultWholesale) : '');
+    const initWholesaleStr = defaultWholesale ? String(defaultWholesale) : '';
+    setFormIndianPrice(initRetailStr);
+    setFormNriPrice(initNriStr);
+    setFormWholesalePrice(initWholesaleStr);
+
+    const buildDraftsFromProduct = (
+      prodDetail: Product,
+      retailBaseStr: string,
+      nriBaseStr: string,
+      wholesaleBaseStr: string
+    ) => {
+      const activePacks = (prodDetail.packConfigurations || []).filter((pk) => pk.isActive !== false);
+      const packPrices = prodDetail.prices || [];
+      setHadInitialPacks(activePacks.length > 0);
+
+      const drafts = createInitialPackDrafts();
+      for (const pk of activePacks) {
+        const grams = Math.round(Number(pk.weightInBaseUnits));
+        const findRate = (tier: string) => {
+          const match = packPrices.find(
+            (pr) => pr.isActive !== false && pr.packConfigId === pk.id && pr.pricingTier === tier
+          );
+          return match && Number(match.rate) > 0 ? Number(match.rate) : null;
+        };
+
+        const rSaved = findRate('RETAIL');
+        const nSaved = findRate('NRI');
+        const wSaved = findRate('WHOLESALE');
+        const rAuto = calcAutoPackRate(retailBaseStr, grams);
+        const nAuto = calcAutoPackRate(nriBaseStr, grams);
+        const wAuto = calcAutoPackRate(wholesaleBaseStr, grams);
+
+        const rStr = rSaved !== null ? String(rSaved) : rAuto;
+        const nStr = nSaved !== null ? String(nSaved) : nAuto;
+        const wStr = wSaved !== null ? String(wSaved) : wAuto;
+
+        const rCustom = rSaved !== null && rAuto !== '' && Math.abs(rSaved - parseFloat(rAuto)) > 0.01;
+        const nCustom = nSaved !== null && nAuto !== '' && Math.abs(nSaved - parseFloat(nAuto)) > 0.01;
+        const wCustom = wSaved !== null && wAuto !== '' && Math.abs(wSaved - parseFloat(wAuto)) > 0.01;
+
+        const existingIdx = drafts.findIndex((d) => d.weightInGrams === grams);
+        if (existingIdx >= 0) {
+          drafts[existingIdx] = {
+            ...drafts[existingIdx],
+            packName: pk.packName || drafts[existingIdx].packName,
+            enabled: true,
+            retailPrice: rStr,
+            nriPrice: nStr,
+            wholesalePrice: wStr,
+            retailCustom: rCustom,
+            nriCustom: nCustom,
+            wholesaleCustom: wCustom,
+          };
+        } else {
+          drafts.push({
+            weightInGrams: grams,
+            packName: pk.packName || `${grams}g`,
+            displayOrder: pk.displayOrder ?? drafts.length + 1,
+            enabled: true,
+            retailPrice: rStr,
+            nriPrice: nStr,
+            wholesalePrice: wStr,
+            retailCustom: rCustom,
+            nriCustom: nCustom,
+            wholesaleCustom: wCustom,
+          });
+        }
+      }
+      return drafts.sort((a, b) => a.weightInGrams - b.weightInGrams);
+    };
+
+    setFormPackDrafts(buildDraftsFromProduct(product, initRetailStr, initNriStr, initWholesaleStr));
     setFormError(null);
     setIsModalOpen(true);
 
     try {
-      const prices = await ProductsApi.fetchProductPrices(product.id);
-      if (prices.indian !== undefined && prices.indian !== null) setFormIndianPrice(String(prices.indian));
-      if (prices.nri !== undefined && prices.nri !== null) setFormNriPrice(String(prices.nri));
+      const [prices, detailedProd] = await Promise.all([
+        ProductsApi.fetchProductPrices(product.id),
+        ProductsApi.getById(product.id).catch(() => product),
+      ]);
+      const nextRetailStr =
+        prices.indian !== undefined && prices.indian !== null ? String(prices.indian) : initRetailStr;
+      const nextNriStr =
+        prices.nri !== undefined && prices.nri !== null ? String(prices.nri) : initNriStr;
       const resolvedWholesale = prices.wholesale ?? prices.indian;
-      if (resolvedWholesale !== undefined && resolvedWholesale !== null) {
-        setFormWholesalePrice(String(resolvedWholesale));
-      }
+      const nextWholesaleStr =
+        resolvedWholesale !== undefined && resolvedWholesale !== null
+          ? String(resolvedWholesale)
+          : initWholesaleStr;
+
+      setFormIndianPrice(nextRetailStr);
+      setFormNriPrice(nextNriStr);
+      setFormWholesalePrice(nextWholesaleStr);
+      setFormPackDrafts(buildDraftsFromProduct(detailedProd, nextRetailStr, nextNriStr, nextWholesaleStr));
     } catch {
       // Fallback already populated from product object
     }
@@ -252,6 +379,60 @@ export const ProductsPage: React.FC = () => {
       return;
     }
 
+    const selectedUnit = units.find((u) => u.id === formPrimaryUnitId);
+    const isSelectedWeightBased = selectedUnit ? selectedUnit.isWeightBased : true;
+    const selectedCategory = categories.find((c) => c.id === formCategoryId);
+    const selectedSubcat = subcategories.find((s) => s.id === formSubcategoryId);
+    const isMasalaForm = Boolean(
+      selectedCategory?.code === 'CAT_MASALA' ||
+        selectedCategory?.name?.includes('મસાલા') ||
+        selectedCategory?.name?.toLowerCase().includes('masala') ||
+        selectedSubcat?.code?.includes('MASALA') ||
+        selectedSubcat?.name?.includes('મસાલા') ||
+        selectedSubcat?.name?.toLowerCase().includes('masala') ||
+        formName.includes('મસાલો') ||
+        formName.includes('મસાલા') ||
+        formName.toLowerCase().includes('masala') ||
+        formCode.toUpperCase().includes('MASALA')
+    );
+
+    const enabledPacks = isSelectedWeightBased && !isMasalaForm
+      ? formPackDrafts.filter((d) => d.enabled)
+      : [];
+
+    for (const pk of enabledPacks) {
+      for (const [tierLabel, raw] of [
+        ['Retail', pk.retailPrice],
+        ['NRI', pk.nriPrice],
+        ['Wholesale', pk.wholesalePrice],
+      ] as const) {
+        if (raw && (isNaN(parseFloat(raw)) || parseFloat(raw) <= 0)) {
+          setFormError(`${pk.packName} ${tierLabel} price must be a valid positive number.`);
+          return;
+        }
+      }
+    }
+
+    const resolvedPackOptions: ProductPackOptionInput[] | undefined =
+      isSelectedWeightBased && !isMasalaForm
+        ? enabledPacks.length > 0
+          ? enabledPacks.map((pk, idx) => ({
+              packName: pk.packName,
+              weightInGrams: pk.weightInGrams,
+              displayOrder: idx + 1,
+              retailPrice: pk.retailPrice ? parseFloat(pk.retailPrice) : indianRate ?? null,
+              nriPrice: pk.nriPrice ? parseFloat(pk.nriPrice) : null,
+              wholesalePrice: pk.wholesalePrice
+                ? parseFloat(pk.wholesalePrice)
+                : pk.retailPrice
+                ? parseFloat(pk.retailPrice)
+                : wholesaleRate ?? null,
+            }))
+          : hadInitialPacks
+          ? []
+          : undefined
+        : undefined;
+
     setIsSaving(true);
     try {
       if (editingProduct) {
@@ -268,6 +449,7 @@ export const ProductsPage: React.FC = () => {
           indianPrice: indianRate,
           nriPrice: nriRate,
           wholesalePrice: wholesaleRate,
+          packOptions: resolvedPackOptions,
         };
         await ProductsApi.update(editingProduct.id, updatePayload);
         addToast({
@@ -289,6 +471,7 @@ export const ProductsPage: React.FC = () => {
           indianPrice: indianRate,
           nriPrice: nriRate,
           wholesalePrice: wholesaleRate,
+          packOptions: resolvedPackOptions,
         };
         await ProductsApi.create(createPayload);
         addToast({
@@ -751,10 +934,23 @@ export const ProductsPage: React.FC = () => {
               value={formIndianPrice}
               onChange={(e) => {
                 const val = e.target.value;
-                if (!formWholesalePrice || formWholesalePrice === formIndianPrice) {
+                const shouldMirrorWholesale =
+                  !formWholesalePrice || formWholesalePrice === formIndianPrice;
+                const nextWholesale = shouldMirrorWholesale ? val : formWholesalePrice;
+                if (shouldMirrorWholesale) {
                   setFormWholesalePrice(val);
                 }
                 setFormIndianPrice(val);
+                setFormPackDrafts((prev) =>
+                  prev.map((d) => ({
+                    ...d,
+                    retailPrice: d.retailCustom ? d.retailPrice : calcAutoPackRate(val, d.weightInGrams),
+                    wholesalePrice:
+                      d.wholesaleCustom || !shouldMirrorWholesale
+                        ? d.wholesalePrice
+                        : calcAutoPackRate(nextWholesale, d.weightInGrams),
+                  }))
+                );
               }}
               placeholder="e.g. 150.00"
               helperText="Base selling rate for Indian customers (Retail)"
@@ -766,7 +962,16 @@ export const ProductsPage: React.FC = () => {
               type="number"
               step="0.01"
               value={formNriPrice}
-              onChange={(e) => setFormNriPrice(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFormNriPrice(val);
+                setFormPackDrafts((prev) =>
+                  prev.map((d) => ({
+                    ...d,
+                    nriPrice: d.nriCustom ? d.nriPrice : calcAutoPackRate(val, d.weightInGrams),
+                  }))
+                );
+              }}
               placeholder="e.g. 220.00"
               helperText="Special export rate for NRI customers"
             />
@@ -779,11 +984,282 @@ export const ProductsPage: React.FC = () => {
               type="number"
               step="0.01"
               value={formWholesalePrice}
-              onChange={(e) => setFormWholesalePrice(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFormWholesalePrice(val);
+                setFormPackDrafts((prev) =>
+                  prev.map((d) => ({
+                    ...d,
+                    wholesalePrice: d.wholesaleCustom
+                      ? d.wholesalePrice
+                      : calcAutoPackRate(val, d.weightInGrams),
+                  }))
+                );
+              }}
               placeholder="e.g. 100.00"
               helperText="Special discounted rate for Bulk Wholesale transactions"
             />
           </div>
+
+          {(() => {
+            const selectedUnit = units.find((u) => u.id === formPrimaryUnitId);
+            const isSelectedWeightBased = selectedUnit ? selectedUnit.isWeightBased : true;
+            if (!isSelectedWeightBased) return null;
+
+            const selectedCat = categories.find((c) => c.id === formCategoryId);
+            const selectedSubcat = subcategories.find((s) => s.id === formSubcategoryId);
+            const isMasalaModal = Boolean(
+              selectedCat?.code === 'CAT_MASALA' ||
+                selectedCat?.name?.includes('મસાલા') ||
+                selectedCat?.name?.toLowerCase().includes('masala') ||
+                selectedSubcat?.code?.includes('MASALA') ||
+                selectedSubcat?.name?.includes('મસાલા') ||
+                selectedSubcat?.name?.toLowerCase().includes('masala') ||
+                formName.includes('મસાલો') ||
+                formName.includes('મસાલા') ||
+                formName.toLowerCase().includes('masala') ||
+                formCode.toUpperCase().includes('MASALA')
+            );
+
+            if (isMasalaModal) {
+              return (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    padding: '10px 12px',
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    color: '#475569',
+                  }}
+                >
+                  Masala items automatically show <strong>50g, 100g, 200g, 500g, 1 kg</strong> on POS
+                  with proportional rates calculated from the 1 kg rate.
+                </div>
+              );
+            }
+
+            const enabledDrafts = formPackDrafts.filter((d) => d.enabled);
+
+            return (
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '12px',
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                }}
+              >
+                <div style={{ marginBottom: '8px' }}>
+                  <div style={{ fontWeight: 600, fontSize: '13px', color: '#1e293b' }}>
+                    POS Pack / Weight Options (Optional)
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#64748b' }}>
+                    Select which pack buttons show on POS (e.g. 250g, 500g, 1 kg). Prices auto-fill
+                    from the 1 kg rate and can be edited independently without affecting 1 kg or other packs.
+                    Leave all unchecked for default (500g, 1 kg).
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: enabledDrafts.length > 0 ? '12px' : '0' }}>
+                  {formPackDrafts.map((draft) => (
+                    <label
+                      key={draft.weightInGrams}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: draft.enabled ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                        background: draft.enabled ? '#eff6ff' : '#fff',
+                        color: draft.enabled ? '#1d4ed8' : '#334155',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={draft.enabled}
+                        onChange={(e) => {
+                          const nextEnabled = e.target.checked;
+                          const effWholesale = formWholesalePrice || formIndianPrice;
+                          setFormPackDrafts((prev) =>
+                            prev.map((item) => {
+                              if (item.weightInGrams !== draft.weightInGrams) return item;
+                              if (!nextEnabled) return { ...item, enabled: false };
+                              return {
+                                ...item,
+                                enabled: true,
+                                retailPrice: item.retailCustom
+                                  ? item.retailPrice
+                                  : calcAutoPackRate(formIndianPrice, item.weightInGrams),
+                                nriPrice: item.nriCustom
+                                  ? item.nriPrice
+                                  : calcAutoPackRate(formNriPrice, item.weightInGrams),
+                                wholesalePrice: item.wholesaleCustom
+                                  ? item.wholesalePrice
+                                  : calcAutoPackRate(effWholesale, item.weightInGrams),
+                              };
+                            })
+                          );
+                        }}
+                      />
+                      <span>{draft.packName}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {enabledDrafts.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {enabledDrafts.map((draft) => {
+                      const hasCustom = draft.retailCustom || draft.nriCustom || draft.wholesaleCustom;
+                      return (
+                        <div
+                          key={draft.weightInGrams}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '76px repeat(3, minmax(0, 1fr)) auto',
+                            gap: '8px',
+                            alignItems: 'center',
+                            padding: '8px',
+                            background: '#fff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '8px',
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0f172a' }}>
+                            {draft.packName}
+                            <div style={{ fontSize: '10px', fontWeight: 500, color: hasCustom ? '#b45309' : '#16a34a' }}>
+                              {hasCustom ? 'Custom' : 'Auto 1kg'}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginBottom: '2px' }}>
+                              Retail (₹)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              className="form-input"
+                              style={{ padding: '4px 6px', fontSize: '12.5px', width: '100%' }}
+                              value={draft.retailPrice}
+                              placeholder={calcAutoPackRate(formIndianPrice, draft.weightInGrams) || '0'}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setFormPackDrafts((prev) =>
+                                  prev.map((item) =>
+                                    item.weightInGrams === draft.weightInGrams
+                                      ? { ...item, retailPrice: v, retailCustom: true }
+                                      : item
+                                  )
+                                );
+                              }}
+                            />
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginBottom: '2px' }}>
+                              NRI (₹)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              className="form-input"
+                              style={{ padding: '4px 6px', fontSize: '12.5px', width: '100%' }}
+                              value={draft.nriPrice}
+                              placeholder={calcAutoPackRate(formNriPrice, draft.weightInGrams) || '0'}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setFormPackDrafts((prev) =>
+                                  prev.map((item) =>
+                                    item.weightInGrams === draft.weightInGrams
+                                      ? { ...item, nriPrice: v, nriCustom: true }
+                                      : item
+                                  )
+                                );
+                              }}
+                            />
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginBottom: '2px' }}>
+                              Wholesale (₹)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              className="form-input"
+                              style={{ padding: '4px 6px', fontSize: '12.5px', width: '100%' }}
+                              value={draft.wholesalePrice}
+                              placeholder={
+                                calcAutoPackRate(formWholesalePrice || formIndianPrice, draft.weightInGrams) || '0'
+                              }
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setFormPackDrafts((prev) =>
+                                  prev.map((item) =>
+                                    item.weightInGrams === draft.weightInGrams
+                                      ? { ...item, wholesalePrice: v, wholesaleCustom: true }
+                                      : item
+                                  )
+                                );
+                              }}
+                            />
+                          </div>
+
+                          {hasCustom ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const effW = formWholesalePrice || formIndianPrice;
+                                setFormPackDrafts((prev) =>
+                                  prev.map((item) =>
+                                    item.weightInGrams === draft.weightInGrams
+                                      ? {
+                                          ...item,
+                                          retailPrice: calcAutoPackRate(formIndianPrice, item.weightInGrams),
+                                          nriPrice: calcAutoPackRate(formNriPrice, item.weightInGrams),
+                                          wholesalePrice: calcAutoPackRate(effW, item.weightInGrams),
+                                          retailCustom: false,
+                                          nriCustom: false,
+                                          wholesaleCustom: false,
+                                        }
+                                      : item
+                                  )
+                                );
+                              }}
+                              title="Reset to 1kg proportional rate"
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: '11px',
+                                borderRadius: '6px',
+                                border: '1px solid #cbd5e1',
+                                background: '#f8fafc',
+                                color: '#475569',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Auto
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div style={{ marginTop: '8px' }}>
             <Switch

@@ -1,3 +1,4 @@
+import { Prisma, SaleType } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { NotFoundError, ConflictError, BadRequestError } from '../../common/errors/app-error.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -13,6 +14,7 @@ import {
   UnitQueryInput,
   CreateProductInput,
   UpdateProductInput,
+  ProductPackOptionInput,
   CreatePackConfigInput,
   ProductQueryInput,
 } from './products.validation.js';
@@ -475,8 +477,22 @@ export class ProductsService {
         },
         primaryUnit: true,
         packConfigurations: {
+          where: { isActive: true },
           orderBy: { displayOrder: 'asc' },
           include: { unit: true },
+        },
+        prices: {
+          where: { isActive: true },
+          select: {
+            id: true,
+            packConfigId: true,
+            pricingTier: true,
+            rate: true,
+            isActive: true,
+            effectiveFrom: true,
+            effectiveTo: true,
+          },
+          orderBy: { effectiveFrom: 'desc' },
         },
         stock: true,
       },
@@ -484,6 +500,135 @@ export class ProductsService {
 
     if (!product) throw new NotFoundError('Product not found');
     return product;
+  }
+
+  private static async syncProductPackOptions(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    packOptions: ProductPackOptionInput[],
+    fallbackUnitId: string,
+    userId?: string
+  ) {
+    const gramUnit =
+      (await tx.unit.findFirst({
+        where: { isWeightBased: true, symbol: { equals: 'gm', mode: 'insensitive' }, isActive: true },
+      })) ||
+      (await tx.unit.findFirst({
+        where: { isWeightBased: true, conversionFactorToBase: 1, isActive: true },
+      }));
+    const packUnitId = gramUnit?.id || fallbackUnitId;
+
+    const existingPacks = await tx.productPackConfiguration.findMany({
+      where: { productId, isActive: true },
+      orderBy: { displayOrder: 'asc' },
+    });
+
+    const keptPackIds: string[] = [];
+    const sortedOptions = [...packOptions].sort(
+      (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0) || a.weightInGrams - b.weightInGrams
+    );
+
+    for (let idx = 0; idx < sortedOptions.length; idx++) {
+      const opt = sortedOptions[idx];
+      const existingMatch = existingPacks.find(
+        (ep) =>
+          !keptPackIds.includes(ep.id) &&
+          Math.abs(Number(ep.weightInBaseUnits) - opt.weightInGrams) < 0.001
+      );
+
+      let packId: string;
+      const orderVal = opt.displayOrder ?? idx;
+      if (existingMatch) {
+        await tx.productPackConfiguration.update({
+          where: { id: existingMatch.id },
+          data: {
+            packName: opt.packName,
+            weightInBaseUnits: new Prisma.Decimal(opt.weightInGrams),
+            unitId: packUnitId,
+            displayOrder: orderVal,
+            isActive: true,
+          },
+        });
+        packId = existingMatch.id;
+      } else {
+        const createdPack = await tx.productPackConfiguration.create({
+          data: {
+            productId,
+            packName: opt.packName,
+            weightInBaseUnits: new Prisma.Decimal(opt.weightInGrams),
+            unitId: packUnitId,
+            displayOrder: orderVal,
+            isActive: true,
+          },
+        });
+        packId = createdPack.id;
+      }
+      keptPackIds.push(packId);
+
+      const tierRates: Array<[SaleType, number | null | undefined]> = [
+        [SaleType.RETAIL, opt.retailPrice],
+        [SaleType.NRI, opt.nriPrice],
+        [SaleType.WHOLESALE, opt.wholesalePrice],
+      ];
+
+      for (const [tier, tierRate] of tierRates) {
+        const existingTierPrices = await tx.productPrice.findMany({
+          where: {
+            productId,
+            packConfigId: packId,
+            pricingTier: tier,
+            isActive: true,
+          },
+          orderBy: { effectiveFrom: 'desc' },
+        });
+
+        if (tierRate !== undefined && tierRate !== null && tierRate > 0) {
+          if (existingTierPrices.length > 0) {
+            await tx.productPrice.update({
+              where: { id: existingTierPrices[0].id },
+              data: { rate: new Prisma.Decimal(tierRate) },
+            });
+            if (existingTierPrices.length > 1) {
+              await tx.productPrice.updateMany({
+                where: { id: { in: existingTierPrices.slice(1).map((p) => p.id) } },
+                data: { isActive: false },
+              });
+            }
+          } else {
+            await tx.productPrice.create({
+              data: {
+                productId,
+                packConfigId: packId,
+                pricingTier: tier,
+                rate: new Prisma.Decimal(tierRate),
+                isActive: true,
+                createdById: userId ?? null,
+              },
+            });
+          }
+        } else if (tierRate === null && existingTierPrices.length > 0) {
+          await tx.productPrice.updateMany({
+            where: { id: { in: existingTierPrices.map((p) => p.id) } },
+            data: { isActive: false },
+          });
+        }
+      }
+    }
+
+    const deactivatedPackIds = existingPacks
+      .filter((ep) => !keptPackIds.includes(ep.id))
+      .map((ep) => ep.id);
+
+    if (deactivatedPackIds.length > 0) {
+      await tx.productPackConfiguration.updateMany({
+        where: { id: { in: deactivatedPackIds } },
+        data: { isActive: false },
+      });
+      await tx.productPrice.updateMany({
+        where: { productId, packConfigId: { in: deactivatedPackIds }, isActive: true },
+        data: { isActive: false },
+      });
+    }
   }
 
   /**
@@ -520,11 +665,11 @@ export class ProductsService {
       throw new ConflictError(`Product code '${data.code}' already exists`);
     }
 
-    const { categoryId: _catId, minimumStockThreshold, ...productData } = data;
+    const { categoryId: _catId, minimumStockThreshold, packOptions, ...productData } = data;
 
-    // 5. Create Product & initialize 0 stock
+    // 5. Create Product, initialize 0 stock, and sync pack options if supplied
     return prisma.$transaction(async (tx) => {
-      const product = await tx.product.create({
+      const created = await tx.product.create({
         data: {
           ...productData,
           stock: {
@@ -534,9 +679,25 @@ export class ProductsService {
             },
           },
         },
+      });
+
+      if (packOptions !== undefined && unit.isWeightBased) {
+        await this.syncProductPackOptions(tx, created.id, packOptions, data.primaryUnitId, userId);
+      }
+
+      const product = await tx.product.findUniqueOrThrow({
+        where: { id: created.id },
         include: {
           subcategory: { include: { category: true } },
           primaryUnit: true,
+          packConfigurations: {
+            where: { isActive: true },
+            orderBy: { displayOrder: 'asc' },
+          },
+          prices: {
+            where: { isActive: true },
+            select: { id: true, packConfigId: true, pricingTier: true, rate: true, isActive: true },
+          },
           stock: true,
         },
       });
@@ -583,44 +744,68 @@ export class ProductsService {
       if (existing) throw new ConflictError(`Product code '${data.code}' already exists`);
     }
 
-    const { categoryId: _catId, minimumStockThreshold, ...updateData } = data;
+    const { categoryId: _catId, minimumStockThreshold, packOptions, ...updateData } = data;
+    const targetUnitId = data.primaryUnitId || oldProduct.primaryUnitId;
 
-    const updated = await prisma.product.update({
-      where: { id },
-      data: {
-        ...updateData,
-        ...(minimumStockThreshold !== undefined && {
-          stock: {
-            upsert: {
-              create: {
-                currentBalance: 0.0,
-                minimumThreshold: minimumStockThreshold,
-              },
-              update: {
-                minimumThreshold: minimumStockThreshold,
+    return prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id },
+        data: {
+          ...updateData,
+          ...(minimumStockThreshold !== undefined && {
+            stock: {
+              upsert: {
+                create: {
+                  currentBalance: 0.0,
+                  minimumThreshold: minimumStockThreshold,
+                },
+                update: {
+                  minimumThreshold: minimumStockThreshold,
+                },
               },
             },
+          }),
+        },
+      });
+
+      if (packOptions !== undefined) {
+        const targetUnit = await tx.unit.findUnique({ where: { id: targetUnitId } });
+        if (targetUnit && !targetUnit.isWeightBased) {
+          await this.syncProductPackOptions(tx, id, [], targetUnitId, userId);
+        } else {
+          await this.syncProductPackOptions(tx, id, packOptions, targetUnitId, userId);
+        }
+      }
+
+      const updated = await tx.product.findUniqueOrThrow({
+        where: { id },
+        include: {
+          subcategory: { include: { category: true } },
+          primaryUnit: true,
+          packConfigurations: {
+            where: { isActive: true },
+            orderBy: { displayOrder: 'asc' },
           },
-        }),
-      },
-      include: {
-        subcategory: { include: { category: true } },
-        primaryUnit: true,
-        stock: true,
-      },
-    });
+          prices: {
+            where: { isActive: true },
+            select: { id: true, packConfigId: true, pricingTier: true, rate: true, isActive: true },
+          },
+          stock: true,
+        },
+      });
 
-    await AuditService.log({
-      userId,
-      userRole,
-      action: 'PRODUCT_UPDATED',
-      entityType: 'PRODUCT',
-      entityId: id,
-      oldValues: oldProduct,
-      newValues: updated,
-    });
+      await AuditService.log({
+        userId,
+        userRole,
+        action: 'PRODUCT_UPDATED',
+        entityType: 'PRODUCT',
+        entityId: id,
+        oldValues: oldProduct,
+        newValues: updated,
+      });
 
-    return updated;
+      return updated;
+    });
   }
 
   static async updateProductStatus(id: string, isActive: boolean, userId?: string, userRole = 'ADMIN') {

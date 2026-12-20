@@ -55,6 +55,15 @@ export const unitQuerySchema = z.object({
 });
 
 // Product schemas
+export const productPackOptionSchema = z.object({
+  packName: z.string().min(1, 'Pack name is required').max(50).trim(),
+  weightInGrams: z.number().positive('Weight in grams must be positive'),
+  displayOrder: z.number().int().default(0),
+  retailPrice: z.number().positive('Retail pack price must be positive').optional().nullable(),
+  nriPrice: z.number().positive('NRI pack price must be positive').optional().nullable(),
+  wholesalePrice: z.number().positive('Wholesale pack price must be positive').optional().nullable(),
+});
+
 export const createProductSchema = z.object({
   categoryId: z.string().uuid('Category ID must be a valid UUID').optional(),
   subcategoryId: z.string().uuid('Subcategory ID must be a valid UUID'),
@@ -67,6 +76,7 @@ export const createProductSchema = z.object({
   imageUrl: z.string().max(255).optional().nullable(),
   isLooseWeightAllowed: z.boolean().default(true),
   minimumStockThreshold: z.number().min(0, 'Minimum threshold cannot be negative').default(0),
+  packOptions: z.array(productPackOptionSchema).optional(),
 });
 
 export const updateProductSchema = createProductSchema.partial();
@@ -100,6 +110,7 @@ export type CreateUnitInput = z.infer<typeof createUnitSchema>;
 export type UpdateUnitInput = z.infer<typeof updateUnitSchema>;
 export type UnitQueryInput = z.infer<typeof unitQuerySchema>;
 
+export type ProductPackOptionInput = z.infer<typeof productPackOptionSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export type CreatePackConfigInput = z.infer<typeof createPackConfigSchema>;
