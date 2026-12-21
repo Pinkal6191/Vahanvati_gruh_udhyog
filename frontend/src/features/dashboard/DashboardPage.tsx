@@ -118,9 +118,6 @@ export const DashboardPage: React.FC = () => {
             >
               Refresh
             </Button>
-            <Badge variant="brand" size="md">
-              Store #01 • Local Server
-            </Badge>
           </div>
         }
       />
